@@ -1,3 +1,22 @@
+# ---- Secrets (Claude API key etc.) - NEVER commit ----
+# Keep the key in an environment variable (ANTHROPIC_API_KEY) or a local .env
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.*
+.streamlit/secrets.toml
+.claude/settings.local.json
+
+# Local scratch / caches created by the app
+.cache_llm/
+*.sqlite
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
