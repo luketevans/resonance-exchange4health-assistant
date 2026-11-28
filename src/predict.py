@@ -60,27 +60,28 @@ def in_submission_order(claims: pd.DataFrame) -> pd.DataFrame:
     return claims.sort_values(["submitted_date", "claim_id"]).reset_index(drop=True)
 
 
-def seed_ledger(history: pd.DataFrame) -> Ledger:
-    """Ledger reflecting what the payers really did with past claims."""
-    ledger = Ledger()
-    for _, c in in_submission_order(history).iterrows():
-        ledger.record(c, paid=c["status"] == "paid")
-    return ledger
-
-
 def predict_all(ds: Dataset, claims: pd.DataFrame | None = None) -> list[Verdict]:
     """Verdicts for claims not yet submitted, in submission order.
 
-    Earlier claims in the batch that we predict will pay draw down the
-    authorization for later ones, as the payers will do in reality.
+    History and to-check claims overlap in time (submission dates interleave),
+    so both are replayed on one timeline: adjudicated claims advance the ledger
+    with their real outcome, and claims being checked advance it with our
+    prediction. A claim is therefore judged only against what came before it.
     """
     claims = ds.to_check if claims is None else claims
-    ctx = Context(ds, seed_ledger(ds.history))
+    timeline = pd.concat(
+        [ds.history.assign(_checking=False), claims.assign(_checking=True)],
+        ignore_index=True,
+    )
+    ctx = Context(ds)
     verdicts = []
-    for _, c in in_submission_order(claims).iterrows():
-        v = predict_claim(c, ctx)
-        ctx.ledger.record(c, paid=v.status == "paid")
-        verdicts.append(v)
+    for _, c in in_submission_order(timeline).iterrows():
+        if c["_checking"]:
+            v = predict_claim(c, ctx)
+            ctx.ledger.record(c, paid=v.status == "paid")
+            verdicts.append(v)
+        else:
+            ctx.ledger.record(c, paid=c["status"] == "paid")
     return verdicts
 
 

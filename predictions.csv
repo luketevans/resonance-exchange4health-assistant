@@ -473,7 +473,7 @@ C021276,paid,
 C021285,denied,D01
 C021287,denied,D02
 C021292,denied,D02
-C021301,denied,D02
+C021301,paid,
 C021302,paid,
 C021308,denied,D10
 C021310,paid,
@@ -516,7 +516,7 @@ C021672,denied,D05
 C021675,denied,D05
 C021680,denied,D03
 C021682,denied,D05
-C021691,denied,D02
+C021691,denied,D05
 C021700,denied,D09
 C021703,denied,D09
 C021707,denied,D05
