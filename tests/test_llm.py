@@ -27,6 +27,7 @@ def test_system_prompt_includes_payer_documents():
 
 def test_offline_message_without_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(llm, "ENV_FILE", llm.ENV_FILE.with_name("no-such.env"))
     out = "".join(ClaimChat().ask("ctx", [], "Why?"))
     assert "no ANTHROPIC_API_KEY" in out
 
