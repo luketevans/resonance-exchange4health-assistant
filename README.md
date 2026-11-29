@@ -72,7 +72,8 @@ The commands below are for Windows PowerShell. On macOS or Linux, replace `.venv
 
 Wait for `Uvicorn running on http://127.0.0.1:8000`, then open http://localhost:8000 in a browser. The first load
 takes a few seconds while every claim is checked. Leave the terminal open while you use the app; press **Ctrl+C**
-in it to stop the app.
+in it to stop the app. To use a different port, change `--port 8000` (for example to `--port 8001`) and open
+that address instead.
 
 The About page has a **Reset demo data** button that clears all edits, decisions and activity, so you can start
 a demo clean.
@@ -81,7 +82,6 @@ a demo clean.
 
 | What you see | What to do |
 |---|---|
-| `error while attempting to bind on address ... only one usage of each socket address` | The app (or something else) is already running on port 8000. Find the terminal running it and press Ctrl+C, or close that terminal. Or start on another port with `--port 8001` and open http://localhost:8001. |
 | `No module named uvicorn` / `No module named src` | The command was run from the wrong folder, or step 3 was skipped. Run it from the repository folder and repeat step 3. |
 | `.venv\Scripts\python.exe is not recognized` | Step 2 was skipped, or you are not in the repository folder. |
 | `python` opens the Microsoft Store or is not found | Install Python from python.org and tick *Add python.exe to PATH*, then open a new terminal. |
