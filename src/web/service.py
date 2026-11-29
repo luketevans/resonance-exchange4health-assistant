@@ -17,7 +17,8 @@ from src.actions import (ACTIONS, D99_BASE_RATE, DENIAL_CODES, SERVICE_NAMES, Su
 from src.backtest import run_backtest, summarise
 from src import holdout
 from src.data import load_all
-from src.payers import PAYERS, RULE_CHANGES, rules_without
+from src.payers import PAYERS, RULE_CHANGES, RuleUpdate, apply_updates, rules_with, rules_without
+from src.rule_drafts import describe_setting
 from src.predict import Verdict, recheck, replay
 from src.rules import Context
 from src.store import EDITABLE, STATUSES, Store, apply_edits
@@ -38,6 +39,8 @@ SORTS = {
 class ClaimsService:
     def __init__(self, store: Store) -> None:
         self.store = store
+        self.proposals: dict[str, RuleUpdate] = {}  # drafted by Claude, awaiting a person
+        apply_updates(store.approved_updates())
         self.raw = load_all()
         self.ctx = Context(self.raw)  # auths + EVV lookups; ledger swapped per check
         history_v, original_v = replay(self.raw)
@@ -168,6 +171,78 @@ class ClaimsService:
         return len(ids)
 
     # ------------------------------------------------------------------ #
+    # ------------------------------------------------------------------ #
+    # AI-drafted rule updates: preview, approve, undo
+    # ------------------------------------------------------------------ #
+    def describe_setting(self, update: RuleUpdate, after: bool) -> str:
+        return describe_setting(update, after)
+
+    def preview_update(self, update: RuleUpdate) -> dict:
+        """Which claims an update would change, before anyone approves it."""
+        ds = dataclasses.replace(self.raw, to_check=apply_edits(self.raw.to_check, self.store.edits))
+        with rules_with(update):
+            history_v, check_v = replay(ds)
+        newly_denied, newly_ok, code_changed = [], [], []
+        for v in check_v:
+            now = self.verdicts[v.claim_id]
+            if (v.status, v.denial_code) == (now.status, now.denial_code):
+                continue
+            row = {**self.row(v.claim_id), "after_code": v.denial_code,
+                   "after_issue": v.primary.title if v.primary else ""}
+            if v.status == "denied" and now.status == "paid":
+                newly_denied.append(row)
+            elif v.status == "paid" and now.status == "denied":
+                newly_ok.append(row)
+            else:
+                code_changed.append(row)
+        after = summarise(run_backtest(self.raw, history_v))
+        # Past claims whose prediction this update changes, checked against what the
+        # payer really did: a genuine new rule should agree with recent outcomes.
+        history_now, _ = replay(ds)
+        now_codes = {v.claim_id: v.denial_code for v in history_now}
+        actual = dict(zip(self.raw.history["claim_id"], self.raw.history["denial_code"]))
+        changed = [v for v in history_v if v.denial_code != now_codes[v.claim_id]]
+        agree = sum((actual[v.claim_id] if isinstance(actual[v.claim_id], str) else None) == v.denial_code
+                    for v in changed)
+        before_text, after_text = self.describe_setting(update, False), self.describe_setting(update, True)
+        return {"proposal": update, "before": before_text, "after": after_text,
+                "no_change": before_text == after_text,
+                "newly_denied": newly_denied, "newly_ok": newly_ok, "code_changed": code_changed,
+                "history_before": self.summary["status_accuracy"], "history_after": after["status_accuracy"],
+                "history_changed": len(changed), "history_agree": agree}
+
+    def approve_update(self, update_id: str, user: str) -> RuleUpdate | None:
+        update = self.proposals.pop(update_id, None)
+        if update is None:
+            return None
+        p = self.preview_update(update)
+        impact = (f"{len(p['newly_denied'])} unsent claims newly at risk, "
+                  f"{len(p['newly_ok'])} no longer at risk")
+        self.store.approve_rule(update, user, impact)
+        self._rules_changed()
+        return update
+
+    def reject_update(self, update_id: str, user: str) -> RuleUpdate | None:
+        update = self.proposals.pop(update_id, None)
+        if update:
+            self.store.reject_rule(update, user)
+        return update
+
+    def revoke_update(self, update_id: str, user: str) -> None:
+        self.store.revoke_rule(update_id, user)
+        self._rules_changed()
+
+    def reset(self) -> None:
+        self.store.reset()
+        self.proposals.clear()
+        self._rules_changed()
+
+    def _rules_changed(self) -> None:
+        apply_updates(self.store.approved_updates())
+        history_v, _ = replay(self.raw)
+        self.summary = summarise(run_backtest(self.raw, history_v))
+        self.refresh()
+
     def rule_change_impact(self) -> list[dict]:
         """For each bulletin or amendment: the claims it directly affects.
 
@@ -217,8 +292,8 @@ class ClaimsService:
         out = {
             "visits": visits.to_dict("records"),
             "verified_minutes": verified,
-            "supported_units": payer.supported_units(verified),
-            "rounding": ("8-minute rule" if payer.rounding == "8_minute"
+            "supported_units": payer.supported_units(verified, c["date_of_service"]),
+            "rounding": ("8-minute rule" if payer.rounding_on(c["date_of_service"]) == "8_minute"
                          else "whole 15-minute units only"),
             "auth": None, "filing": None, "daily": None,
         }
@@ -237,10 +312,10 @@ class ClaimsService:
             out["filing"] = {"limit": limit, "days": days,
                              "deadline": c["date_of_service"] + pd.Timedelta(days=limit),
                              "pct": min(days / limit, 1.0), "late": days > limit}
-        if payer.daily_max_units:
+        if payer.daily_max(c["date_of_service"]):
             already = snap.day_paid_units.get((c["patient_id"], c["date_of_service"]), 0)
             out["daily"] = {"already": int(already), "total": int(already + c["units"]),
-                            "max": payer.daily_max_units}
+                            "max": payer.daily_max(c["date_of_service"])}
         return out
 
     def claim_view(self, cid: str, agency: str | None, sort: str = "", desc: bool = False) -> dict:

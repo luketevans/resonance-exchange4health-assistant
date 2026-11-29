@@ -1,0 +1,119 @@
+{% from "_macros.html" import tone_of %}
+<div id="draft-result" class="mt-6 space-y-5">
+{% if error %}
+  <p class="rounded-lg border border-dup/40 bg-dup/10 px-4 py-3 text-sm">{{ error }}</p>
+{% else %}
+  {% if not previews and not reading.unsupported and not reading.problems %}
+    <p class="rounded-lg border border-line bg-raised px-4 py-3 text-sm">
+      Claude found nothing in this bulletin that changes the current rules{% if reading.questions %}, but has questions below{% endif %}.
+    </p>
+  {% endif %}
+
+  {% for p in previews %}
+    {% set u = p.proposal %}
+    <section class="rounded-xl border border-accent/40 bg-surface" aria-label="Proposed rule update">
+      <div class="px-6 pt-5 pb-4">
+        <p class="text-sm text-muted">Proposed by Claude for {{ payer_names[u.payer_id] }}, from {{ u.source }}</p>
+        <h3 class="mt-1 text-lg font-semibold tracking-tight">{{ u.summary }}</h3>
+        <p class="mt-1 text-sm">From dates of service on {{ u.effective_from.strftime("%d %B %Y").lstrip("0") }}</p>
+
+        <dl class="mt-4 grid sm:grid-cols-2 gap-3 text-sm">
+          <div class="rounded-lg bg-raised px-3 py-2"><dt class="text-muted">Now</dt><dd class="mt-0.5 font-medium">{{ p.before }}</dd></div>
+          <div class="rounded-lg bg-accent/10 px-3 py-2"><dt class="text-muted">After approval</dt><dd class="mt-0.5 font-medium">{{ p.after }}</dd></div>
+        </dl>
+
+        <blockquote class="mt-4 border-l-2 border-line pl-3 text-sm text-muted">"{{ u.quote }}"</blockquote>
+      </div>
+
+      <div class="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-line border-t border-line">
+        <div class="px-6 py-3">
+          <p class="text-xl font-semibold {{ 'text-fix' if p.newly_denied }}">{{ p.newly_denied | length }}</p>
+          <p class="text-sm text-muted">unsent claims newly at risk</p>
+        </div>
+        <div class="px-6 py-3">
+          <p class="text-xl font-semibold {{ 'text-ready' if p.newly_ok }}">{{ p.newly_ok | length }}</p>
+          <p class="text-sm text-muted">unsent claims no longer at risk</p>
+        </div>
+        <div class="px-6 py-3">
+          <p class="text-xl font-semibold">{{ "%.1f" % (p.history_before * 100) }}% &rarr; {{ "%.1f" % (p.history_after * 100) }}%</p>
+          <p class="text-sm text-muted">accuracy on past claims</p>
+        </div>
+      </div>
+
+      {% if p.history_changed %}
+        {% set contradicted = p.history_agree * 2 < p.history_changed %}
+        <div class="border-t border-line px-6 py-3 text-sm {{ 'bg-fix/8' if contradicted }}">
+          <p><span class="font-medium">Checked against past claims:</span> this would change the prediction for
+            {{ p.history_changed }} past claim{{ 's' if p.history_changed != 1 }}, and the payer's real decision
+            agrees with {{ p.history_agree }} of them.</p>
+          {% if contradicted %}
+            <p class="mt-1 text-muted">Past outcomes do not support this change. If the bulletin is genuine the change may
+              apply later than stated, or not yet in practice: check the effective date with the payer before approving.</p>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      {% for label, rows in [("Newly at risk", p.newly_denied), ("No longer at risk", p.newly_ok), ("Different denial reason", p.code_changed)] if rows %}
+        <details class="group border-t border-line">
+          <summary class="cursor-pointer list-none px-6 py-2.5 flex items-center justify-between text-sm hover:bg-raised">
+            <span>{{ label }}: {{ rows | length }} claim{{ 's' if rows | length != 1 }}</span>
+            <svg class="text-muted group-open:rotate-180 transition-transform" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="pb-2">
+            {% for r in rows %}
+              <a href="/claims/{{ r.claim_id }}" class="grid grid-cols-[7rem_1fr_7rem_1.6fr] gap-4 px-6 py-2 text-sm hover:bg-raised">
+                <span class="font-medium">{{ r.claim_id }}</span>
+                <span>{{ r.service }}</span>
+                <span>{{ r.date_of_service | d("%d %b") }}</span>
+                <span class="text-muted truncate">{{ r.after_issue or "Would pass every rule" }}</span>
+              </a>
+            {% endfor %}
+          </div>
+        </details>
+      {% endfor %}
+
+      <div class="flex flex-wrap items-center gap-3 px-6 py-4 border-t border-line">
+        {% if p.no_change %}
+          <p class="text-sm text-muted mr-auto">This matches the current rules, so approving it changes nothing.</p>
+        {% else %}
+          <p class="text-sm text-muted mr-auto">Check the quote against the bulletin before approving. You can undo an approval later.</p>
+        {% endif %}
+        <form method="post" action="/updates/reject"><input type="hidden" name="update_id" value="{{ u.id }}">
+          <button class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Reject</button></form>
+        <form method="post" action="/updates/approve"><input type="hidden" name="update_id" value="{{ u.id }}">
+          <button class="rounded-md bg-accent text-canvas font-medium text-sm px-4 py-2 hover:opacity-90">Approve rule update</button></form>
+      </div>
+    </section>
+  {% endfor %}
+
+  {% if reading.unchanged %}
+    <section class="rounded-xl border border-line bg-surface px-6 py-4">
+      <h3 class="font-semibold">Already in the rules</h3>
+      <p class="text-sm text-muted mt-0.5">Claude also read these from the bulletin, but they match the current rules, so there is nothing to approve.</p>
+      <ul class="mt-2 list-disc pl-5 text-sm space-y-1">{% for u in reading.unchanged %}<li>{{ u.summary }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+  {% if reading.unsupported %}
+    <section class="rounded-xl border border-fix/40 bg-fix/8 px-6 py-4">
+      <h3 class="font-semibold">Needs a developer</h3>
+      <p class="text-sm text-muted mt-0.5">The bulletin asks for something the adjustable rules cannot check yet. Nothing has been changed for these.</p>
+      <ul class="mt-2 list-disc pl-5 text-sm space-y-1">{% for x in reading.unsupported %}<li>{{ x }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+  {% if reading.questions %}
+    <section class="rounded-xl border border-line bg-surface px-6 py-4">
+      <h3 class="font-semibold">Check with the payer</h3>
+      <ul class="mt-2 list-disc pl-5 text-sm space-y-1">{% for x in reading.questions %}<li>{{ x }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+  {% if reading.problems %}
+    <section class="rounded-xl border border-dup/40 bg-dup/8 px-6 py-4">
+      <h3 class="font-semibold">Proposals that failed validation</h3>
+      <p class="text-sm text-muted mt-0.5">These were not applied or offered for approval.</p>
+      <ul class="mt-2 list-disc pl-5 text-sm space-y-1">{% for x in reading.problems %}<li>{{ x }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+
+  <p class="text-xs text-muted">Read by Claude Sonnet 5.5 in {{ "%.0f" % seconds }} seconds, about {{ "%.1f" % (cost * 100) }} cents.</p>
+{% endif %}
+</div>

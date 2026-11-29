@@ -16,15 +16,17 @@
 </div>
 
 {% set tones = {"edit": "accent", "revert": "muted", "approved": "ready", "on_hold": "hold",
-                "returned": "deadline", "withdrawn": "muted", "reopen": "muted"} %}
+                "returned": "deadline", "withdrawn": "muted", "reopen": "muted",
+                "rule_approved": "accent", "rule_rejected": "muted", "rule_revoked": "muted"} %}
 {% set names = {"edit": "Edited", "revert": "Reverted", "approved": "Approved", "on_hold": "On hold",
-                "returned": "Returned", "withdrawn": "Withdrawn", "reopen": "Reopened"} %}
+                "returned": "Returned", "withdrawn": "Withdrawn", "reopen": "Reopened",
+                "rule_approved": "Rule approved", "rule_rejected": "Rule rejected", "rule_revoked": "Rule undone"} %}
 <div class="mt-4 rounded-xl border border-line bg-surface overflow-hidden">
   {% for e in events %}
-    <a href="/claims/{{ e.claim_id }}" class="grid grid-cols-[8.5rem_8rem_6rem_7rem_1fr] gap-4 items-center px-5 py-3 border-b border-line last:border-b-0 hover:bg-raised text-sm">
+    <a href="{{ '/claims/' ~ e.claim_id if e.claim_id else '/updates' }}" class="grid grid-cols-[8.5rem_8rem_6.5rem_8rem_1fr] gap-4 items-center px-5 py-3 border-b border-line last:border-b-0 hover:bg-raised text-sm">
       <span class="text-muted">{{ e.time[:10] }} {{ e.time[11:16] }}</span>
       <span class="flex items-center gap-2 min-w-0"><span class="grid place-items-center size-6 shrink-0 rounded-full bg-raised text-[10px] font-semibold">{{ e.user.split()[0][0] }}{{ e.user.split()[-1][0] }}</span><span class="truncate">{{ e.user }}</span></span>
-      <span class="font-medium">{{ e.claim_id }}</span>
+      <span class="font-medium">{{ e.claim_id or "Payer rules" }}</span>
       <span>{{ tag(names.get(e.kind, e.kind), tones.get(e.kind, "muted")) }}</span>
       <span class="min-w-0 truncate">{{ e.detail }}</span>
     </a>

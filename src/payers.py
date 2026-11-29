@@ -21,6 +21,36 @@ import pandas as pd
 MINUTES_PER_UNIT = 15
 
 
+# Kinds of rule change a person can approve without code changes. Anything else
+# a bulletin asks for needs a developer (see rule_drafts.py).
+UPDATE_KINDS = {
+    "filing_limit_days": "Timely filing limit (days after the date of service; none = no limit)",
+    "daily_max_units": "Maximum units per member per day, all services combined (none = no maximum)",
+    "unit_rounding": "How visit minutes become units: 8_minute or whole_units",
+    "whole_hours_only": "Units must be whole hours (multiples of 4)",
+    "required_modifier": "Modifier a service must carry, on all days, weekdays or weekends",
+    "authorization_required": "Whether every claim must carry a prior authorization number",
+}
+
+
+@dataclass(frozen=True)
+class RuleUpdate:
+    """A rule change approved by a person, applying from a date of service."""
+    id: str
+    payer_id: str
+    kind: str                 # one of UPDATE_KINDS
+    effective_from: date
+    value: dict               # e.g. {"days": 90}, {"service_code": "T1019", "modifier": "U3", "applies_on": "weekends"}
+    summary: str
+    source: str               # document it came from
+    quote: str = ""           # the sentence the change is based on
+
+
+def _day_matches(applies_on: str, dos: pd.Timestamp) -> bool:
+    weekend = dos.day_of_week >= 5
+    return applies_on == "all_days" or (applies_on == "weekends") == weekend
+
+
 @dataclass(frozen=True)
 class PayerRules:
     payer_id: str
@@ -38,9 +68,24 @@ class PayerRules:
     # Summit contract amendment 3: whole hours only from this date of service (INFERRED).
     whole_hours_from: date | None = None
     sources: dict[str, str] = field(default_factory=dict)
+    updates: tuple[RuleUpdate, ...] = ()  # approved changes, applied on top of the above
+
+    # -- approved updates ---------------------------------------------------- #
+    def active_update(self, kind: str, dos: pd.Timestamp, match=None) -> RuleUpdate | None:
+        """The latest approved update of this kind in force on ``dos``, if any."""
+        live = [u for u in self.updates
+                if u.kind == kind and dos.date() >= u.effective_from and (match is None or match(u))]
+        return max(live, key=lambda u: u.effective_from) if live else None
+
+    def source(self, key: str, kind: str, dos: pd.Timestamp) -> str:
+        u = self.active_update(kind, dos)
+        return f"{u.source} (approved update)" if u else self.sources.get(key, "payer documents")
 
     # -- date-aware lookups ------------------------------------------------ #
     def filing_limit_days(self, dos: pd.Timestamp) -> int | None:
+        u = self.active_update("filing_limit_days", dos)
+        if u:
+            return u.value.get("days")
         if self.filing_limits is None:
             return None
         applicable = [d for eff, d in self.filing_limits if dos.date() >= eff]
@@ -49,6 +94,10 @@ class PayerRules:
 
     def required_modifier(self, service_code: str, dos: pd.Timestamp) -> str | None:
         """Modifier the payer demands for this service/date, or None if no rule."""
+        u = self.active_update("required_modifier", dos, match=lambda u: (
+            u.value.get("service_code") == service_code and _day_matches(u.value.get("applies_on", "all_days"), dos)))
+        if u:
+            return u.value.get("modifier")
         if self.payer_id == "PY02" and service_code == "T1019":
             weekend = dos.day_of_week >= 5
             if self.weekend_u3_from and dos.date() >= self.weekend_u3_from and weekend:
@@ -58,12 +107,27 @@ class PayerRules:
 
     def whole_hours_only(self, dos: pd.Timestamp) -> bool:
         """Summit contract amendment 3: bill in whole hours (multiples of 4 units)."""
+        u = self.active_update("whole_hours_only", dos)
+        if u:
+            return bool(u.value.get("enabled"))
         return self.whole_hours_from is not None and dos.date() >= self.whole_hours_from
 
-    def supported_units(self, verified_minutes: float) -> int:
-        """Units the verified EVV time supports under this payer's rounding."""
+    def daily_max(self, dos: pd.Timestamp) -> int | None:
+        u = self.active_update("daily_max_units", dos)
+        return u.value.get("units") if u else self.daily_max_units
+
+    def auth_needed(self, dos: pd.Timestamp) -> bool:
+        u = self.active_update("authorization_required", dos)
+        return bool(u.value.get("enabled")) if u else self.auth_required
+
+    def rounding_on(self, dos: pd.Timestamp | None) -> str:
+        u = self.active_update("unit_rounding", dos) if dos is not None else None
+        return u.value.get("rounding", self.rounding) if u else self.rounding
+
+    def supported_units(self, verified_minutes: float, dos: pd.Timestamp | None = None) -> int:
+        """Units the verified EVV time supports under this payer's rounding on ``dos``."""
         full, remainder = divmod(verified_minutes, MINUTES_PER_UNIT)
-        if self.rounding == "8_minute" and remainder >= 8:
+        if self.rounding_on(dos) == "8_minute" and remainder >= 8:
             full += 1
         return int(full)
 
@@ -183,3 +247,26 @@ def rules_without(change: RuleChange) -> Iterator[None]:
         yield
     finally:
         PAYERS[change.payer_id] = original
+
+
+# --------------------------------------------------------------------------- #
+# Approved updates (from the AI-drafted, person-approved rule changes)
+# --------------------------------------------------------------------------- #
+BASE_PAYERS: dict[str, PayerRules] = dict(PAYERS)
+
+
+def apply_updates(updates: list[RuleUpdate]) -> None:
+    """Rebuild PAYERS as the documented rules plus every approved update."""
+    for pid, base in BASE_PAYERS.items():
+        PAYERS[pid] = replace(base, updates=tuple(u for u in updates if u.payer_id == pid))
+
+
+@contextmanager
+def rules_with(update: RuleUpdate) -> Iterator[None]:
+    """Temporarily add one proposed update, to preview its effect."""
+    original = PAYERS[update.payer_id]
+    PAYERS[update.payer_id] = replace(original, updates=original.updates + (update,))
+    try:
+        yield
+    finally:
+        PAYERS[update.payer_id] = original

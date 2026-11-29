@@ -23,7 +23,8 @@ from fastapi.templating import Jinja2Templates
 
 from src.actions import ACTIONS, D99_BASE_RATE, DENIAL_CODES
 from src.llm import SUGGESTED_QUESTIONS, ClaimChat, claim_context
-from src.payers import PAYERS
+from src.payers import PAYERS, UPDATE_KINDS
+from src.rule_drafts import EXAMPLE_BULLETINS, DraftError, read_bulletin
 from src.store import STATUSES, Store
 from src.web.service import SORTS, TABS, ClaimsService
 
@@ -310,15 +311,57 @@ def activity(request: Request, person: str = ""):
 
 
 @app.get("/updates", response_class=HTMLResponse)
-def updates(request: Request):
-    return render(request, "updates.html", impacts=service().rule_change_impact())
+def updates(request: Request, msg: str = ""):
+    svc = service()
+    approved = [r for r in reversed(svc.store.rule_updates)]
+    return render(request, "updates.html", impacts=svc.rule_change_impact(), approved=approved,
+                  examples=EXAMPLE_BULLETINS, msg=msg, payer_names={k: p.name for k, p in PAYERS.items()},
+                  kind_names=UPDATE_KINDS)
+
+
+@app.post("/updates/draft", response_class=HTMLResponse)
+def draft_update(request: Request, text: str = Form(...), source: str = Form("")):
+    """Claude reads the bulletin; the page shows each proposal with its impact."""
+    svc = service()
+    started = datetime.now()
+    try:
+        reading = read_bulletin(text.strip()[:20000], source.strip() or "Pasted bulletin")
+    except DraftError as e:
+        return render(request, "_draft.html", error=str(e))
+    previews = []
+    for update in reading["updates"]:
+        svc.proposals[update.id] = update
+        previews.append(svc.preview_update(update))
+    usage = reading["usage"]
+    cost = usage.input_tokens * 2 / 1e6 + usage.output_tokens * 10 / 1e6  # Sonnet 5.5 list prices
+    return render(request, "_draft.html", error=None, reading=reading, previews=previews,
+                  seconds=(datetime.now() - started).total_seconds(), cost=cost,
+                  payer_names={k: p.name for k, p in PAYERS.items()})
+
+
+@app.post("/updates/approve")
+def approve_update(request: Request, update_id: str = Form(...)):
+    update = service().approve_update(update_id, current_user(request))
+    msg = f"Approved: {update.summary}" if update else "That proposal has expired. Read the bulletin again."
+    return go(request, "/updates?" + urlencode({"msg": msg}))
+
+
+@app.post("/updates/reject")
+def reject_update(request: Request, update_id: str = Form(...)):
+    update = service().reject_update(update_id, current_user(request))
+    return go(request, "/updates?" + urlencode({"msg": "Proposal rejected; the rules are unchanged." if update
+                                                 else "That proposal has already been handled."}))
+
+
+@app.post("/updates/{update_id}/revoke")
+def revoke_update(request: Request, update_id: str):
+    service().revoke_update(update_id, current_user(request))
+    return go(request, "/updates?" + urlencode({"msg": "Rule update undone; claims re-checked."}))
 
 
 @app.post("/reset")
 def reset(request: Request):
-    svc = service()
-    svc.store.reset()
-    svc.refresh()
+    service().reset()
     return go(request, "/claims?" + urlencode({"msg": "Demo data reset: all edits, decisions and history cleared."}))
 
 

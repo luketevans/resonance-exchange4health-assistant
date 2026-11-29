@@ -101,7 +101,7 @@ def check_d09_units_exceed_evv(c, ctx: Context) -> Finding | None:
     if evv is None or evv["verified_visits"] == 0:
         return None  # covered by D01
     payer = PAYERS[c["payer"]]
-    supported = payer.supported_units(evv["verified_minutes"])
+    supported = payer.supported_units(evv["verified_minutes"], c["date_of_service"])
     if c["units"] <= supported:
         return None
     return Finding(
@@ -110,7 +110,8 @@ def check_d09_units_exceed_evv(c, ctx: Context) -> Finding | None:
         f"({evv['verified_minutes']:.0f} min) supports {supported} under this payer's rounding.",
         f"Reduce units to {supported}, or fix the visit times if they were recorded wrongly.",
         {"billed_units": int(c["units"]), "supported_units": supported,
-         "verified_minutes": float(evv["verified_minutes"]), "rule": payer.sources["units"]},
+         "verified_minutes": float(evv["verified_minutes"]),
+         "rule": payer.source("units", "unit_rounding", c["date_of_service"])},
     )
 
 
@@ -129,7 +130,7 @@ def check_d03_timely_filing(c, ctx: Context) -> Finding | None:
         f"Submit on or before {deadline:%d %b %Y}. If that date has passed, editing cannot fix "
         "it: check for proof of timely filing or escalate for an appeal.",
         {"days_elapsed": days, "limit_days": limit, "submit_by": deadline,
-         "rule": payer.sources["filing"]},
+         "rule": payer.source("filing", "filing_limit_days", c["date_of_service"])},
     )
 
 
@@ -142,7 +143,8 @@ def check_d04_modifier(c, ctx: Context) -> Finding | None:
         "D04", "Missing or invalid modifier",
         f"Modifier is '{given}' but this payer requires '{required}' for this service on this date.",
         f"Resubmit as a corrected claim (frequency code 7) with modifier {required}.",
-        {"given": given, "required": required, "rule": PAYERS[c["payer"]].sources["modifier"]},
+        {"given": given, "required": required,
+         "rule": PAYERS[c["payer"]].source("modifier", "required_modifier", c["date_of_service"])},
     )
 
 
@@ -163,28 +165,30 @@ def check_d05_duplicate(c, ctx: Context) -> Finding | None:
 
 def check_d06_daily_max(c, ctx: Context) -> Finding | None:
     payer = PAYERS[c["payer"]]
-    if payer.daily_max_units is None:
+    daily_max = payer.daily_max(c["date_of_service"])
+    if daily_max is None:
         return None
     already = ctx.ledger.day_paid_units[(c["patient_id"], c["date_of_service"])]
     total = already + c["units"]
-    if total <= payer.daily_max_units:
+    if total <= daily_max:
         return None
     if already:
         message = (f"With {int(already)} units already paid that day, this claim takes the member "
-                   f"to {int(total)} units; the daily maximum is {payer.daily_max_units}.")
+                   f"to {int(total)} units; the daily maximum is {daily_max}.")
     else:
         message = (f"This claim alone bills {int(total)} units for the day; the daily maximum "
-                   f"is {payer.daily_max_units} units per member.")
+                   f"is {daily_max} units per member.")
     return Finding(
         "D06", "Daily unit maximum exceeded",
         message,
-        f"Reduce units to at most {max(int(payer.daily_max_units - already), 0)}.",
-        {"already_paid": int(already), "max": payer.daily_max_units, "rule": payer.sources["daily_max"]},
+        f"Reduce units to at most {max(int(daily_max - already), 0)}.",
+        {"already_paid": int(already), "max": daily_max,
+         "rule": payer.source("daily_max", "daily_max_units", c["date_of_service"])},
     )
 
 
 def check_d07_auth_missing(c, ctx: Context) -> Finding | None:
-    if pd.notna(c["auth_id"]) or not PAYERS[c["payer"]].auth_required:
+    if pd.notna(c["auth_id"]) or not PAYERS[c["payer"]].auth_needed(c["date_of_service"]):
         return None
     return Finding(
         "D07", "Authorization number missing",
@@ -256,7 +260,7 @@ def check_d10_contract(c, ctx: Context) -> Finding | None:
         f"Under this payer's contract amendment 3, services are billed in whole hours "
         f"(multiples of 4 units); the claim bills {int(c['units'])}.",
         "Round to whole hours supported by the visit, or confirm the amendment with the payer.",
-        {"rule": payer.sources["contract"]},
+        {"rule": payer.source("contract", "whole_hours_only", c["date_of_service"])},
     )
 
 

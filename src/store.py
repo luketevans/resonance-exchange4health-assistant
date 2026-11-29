@@ -11,10 +11,13 @@ Stored as one JSON file so the prototype needs no database.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from dataclasses import asdict
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
+
+from .payers import RuleUpdate
 
 EDITABLE = ("units", "modifier", "auth_id", "submitted_date")
 
@@ -42,21 +45,24 @@ class Store:
         self.edits: dict[str, dict] = {}
         self.status: dict[str, dict] = {}
         self.events: list[dict] = []
+        self.rule_updates: list[dict] = []  # approved / revoked rule updates
         if self.path and self.path.exists():
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             self.edits = raw.get("edits", {})
             self.status = raw.get("status", {})
             self.events = raw.get("events", [])
+            self.rule_updates = raw.get("rule_updates", [])
 
     # -- persistence ------------------------------------------------------- #
     def _save(self) -> None:
         if not self.path:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"edits": self.edits, "status": self.status, "events": self.events}
+        payload = {"edits": self.edits, "status": self.status, "events": self.events,
+                   "rule_updates": self.rule_updates}
         self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-    def _log(self, claim_id: str, kind: str, user: str, detail: str, **extra) -> None:
+    def _log(self, claim_id: str | None, kind: str, user: str, detail: str, **extra) -> None:
         self.events.append({"time": datetime.now().isoformat(timespec="seconds"),
                             "claim_id": claim_id, "kind": kind, "user": user,
                             "detail": detail, **extra})
@@ -107,9 +113,37 @@ class Store:
             self._save()
 
     def reset(self) -> None:
-        """Clear all edits, decisions and history (demo reset)."""
-        self.edits, self.status, self.events = {}, {}, []
+        """Clear all edits, decisions, rule updates and history (demo reset)."""
+        self.edits, self.status, self.events, self.rule_updates = {}, {}, [], []
         self._save()
+
+    # -- rule updates ------------------------------------------------------ #
+    def approve_rule(self, update: RuleUpdate, user: str, impact: str = "") -> None:
+        record = {**asdict(update), "effective_from": update.effective_from.isoformat(),
+                  "status": "approved", "user": user, "time": datetime.now().isoformat(timespec="seconds")}
+        self.rule_updates.append(record)
+        self._log(None, "rule_approved", user, f"Approved rule update: {update.summary}"
+                  + (f" ({impact})" if impact else ""), update_id=update.id)
+        self._save()
+
+    def reject_rule(self, update: RuleUpdate, user: str) -> None:
+        self._log(None, "rule_rejected", user, f"Rejected proposed rule update: {update.summary}",
+                  update_id=update.id)
+        self._save()
+
+    def revoke_rule(self, update_id: str, user: str) -> None:
+        for r in self.rule_updates:
+            if r["id"] == update_id and r["status"] == "approved":
+                r["status"] = "revoked"
+                self._log(None, "rule_revoked", user, f"Undid rule update: {r['summary']}", update_id=update_id)
+                self._save()
+                return
+
+    def approved_updates(self) -> list[RuleUpdate]:
+        fields = {"id", "payer_id", "kind", "value", "summary", "source", "quote"}
+        return [RuleUpdate(effective_from=date.fromisoformat(r["effective_from"]),
+                           **{k: r[k] for k in fields})
+                for r in self.rule_updates if r["status"] == "approved"]
 
     def status_of(self, claim_id: str) -> str | None:
         entry = self.status.get(claim_id)
