@@ -34,7 +34,7 @@
 
   <!-- Title and legend -->
   <text x="40" y="50" font-size="26" font-weight="700" fill="#17202B">Exchange4Health Claims Assistant</text>
-  <text x="40" y="78" font-size="15" fill="#5E6B7B">Rules decide whether a claim will be paid. AI explains. A person approves every claim.</text>
+  <text x="40" y="78" font-size="15" fill="#5E6B7B">Rules decide whether a claim will be paid. AI reads new bulletins and explains claims. A person approves every rule change and every claim.</text>
 
   <g transform="translate(905,36)">
     <rect x="0" y="0" width="14" height="14" rx="3" class="rules"/><text x="20" y="12" class="b">Rules (deterministic)</text>
@@ -44,7 +44,7 @@
   </g>
 
   <!-- ===================== Prediction pipeline ===================== -->
-  <text x="40" y="118" class="band">Prediction pipeline: every claim, no AI involved</text>
+  <text x="40" y="118" class="band">Prediction pipeline: no AI in the paid-or-denied decision</text>
 
   <!-- Inputs -->
   <rect x="40" y="135" width="210" height="56" rx="8" class="data"/>
@@ -78,8 +78,16 @@
   <text x="314" y="470" class="b">document for every rule</text>
   <text x="314" y="494" class="b">Inferred rules flagged</text>
   <path class="line" d="M250 361 H298" marker-end="url(#arrow)"/>
-  <text x="300" y="526" class="m">Written from the documents by a</text>
-  <text x="300" y="542" class="m">person working with Claude Code</text>
+  <rect x="40" y="410" width="210" height="104" rx="8" class="ai"/>
+  <text x="54" y="433" class="t">Claude drafts updates</text>
+  <text x="54" y="452" class="b">Sonnet 5.5 reads a new</text>
+  <text x="54" y="469" class="b">bulletin, quotes its source;</text>
+  <text x="54" y="486" class="b">only settings the rules</text>
+  <text x="54" y="503" class="b">already understand</text>
+  <path d="M145 391 V408" stroke="#6E55C2" stroke-width="1.6" fill="none" marker-end="url(#arrow-violet)"/>
+  <path d="M250 470 H298" stroke="#B7791F" stroke-width="1.8" fill="none" marker-end="url(#arrow-amber)"/>
+  <text x="300" y="526" class="m">A person approves each update after</text>
+  <text x="300" y="542" class="m">seeing the claims it would change</text>
 
   <!-- Rules engine -->
   <rect x="570" y="135" width="300" height="370" rx="8" class="rules"/>
@@ -122,7 +130,7 @@
   <text x="934" y="396" class="b">Backtest on 3,830 past claims: 98.4% paid or denied correct</text>
   <text x="934" y="413" class="s">(71% if every claim were simply assumed to be paid)</text>
   <text x="934" y="440" class="b">Held out: learned on Jun to Aug, tested on Sep to Nov: 98.4%</text>
-  <text x="934" y="467" class="b">71 automated tests</text>
+  <text x="934" y="467" class="b">78 automated tests; rule drafting on real bulletins: 6 of 6</text>
   <text x="934" y="489" class="b">Chat answers checked against known facts: 13 of 13</text>
   <path class="line" d="M870 424 H918" marker-end="url(#arrow)"/>
   <text x="876" y="416" class="s">past</text>
@@ -194,8 +202,8 @@
   <!-- Payer updates -->
   <rect x="780" y="790" width="230" height="76" rx="8" class="app"/>
   <text x="794" y="815" class="t">Payer updates</text>
-  <text x="794" y="836" class="b">Claims at risk or rescued</text>
-  <text x="794" y="853" class="b">by each rule change</text>
+  <text x="794" y="836" class="b">Paste a bulletin, review and</text>
+  <text x="794" y="853" class="b">approve Claude's rule drafts</text>
 
   <!-- Preparer -->
   <rect x="1050" y="790" width="300" height="76" rx="38" class="people"/>
@@ -212,6 +220,6 @@
   <text x="504" y="950" class="b">Manager view: assign the flagged queue by payer</text>
   <text x="504" y="968" class="b">or agency, and track progress</text>
   <rect x="930" y="924" width="430" height="62" rx="8" class="next"/>
-  <text x="944" y="950" class="b">Claude drafts rule changes from new bulletins;</text>
-  <text x="944" y="968" class="b">a person reviews them before they go live</text>
+  <text x="944" y="950" class="b">Tidy messy claim data from other systems: rules</text>
+  <text x="944" y="968" class="b">first, Claude for the rest, a person confirms</text>
 </svg>

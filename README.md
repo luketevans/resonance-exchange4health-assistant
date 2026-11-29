@@ -20,6 +20,9 @@ Built for the Resonance case study on the synthetic data pack in `data/`.
   never modified; edits are stored on top of it.
 - **Ask about this claim.** A chat panel using Claude Haiku 5.5, given the claim's findings, the evidence and the
   payer documents. It explains and drafts notes to the preparer; it does not decide.
+- **Rule updates drafted by AI.** Paste a new payer bulletin and Claude Sonnet 5.5 proposes the rule changes it
+  makes, quoting the sentence each is based on. Before approving, a person sees the setting before and after, which
+  unsent claims would change, and whether past outcomes support it. Approvals can be undone and are logged.
 - **Payer updates.** What each bulletin or contract amendment changes: unsent claims now at risk, claims that pass
   only because of the change, and past impact.
 - **About.** How it works, accuracy on past claims, a held-out check, and where each rule comes from.
@@ -93,19 +96,26 @@ Run these the same way, from the repository folder:
 
 | Command | What it does |
 |---|---|
-| `.venv\Scripts\python.exe -m pytest -q` | 71 tests: data cleaning, every rule, backtest thresholds, held-out check, web flows. No API calls. |
+| `.venv\Scripts\python.exe -m pytest -q` | 78 tests: data cleaning, every rule, backtest thresholds, held-out check, web flows. No API calls. |
 | `.venv\Scripts\python.exe -m src.backtest` | Scores the rules against all 3,830 past claims. |
 | `.venv\Scripts\python.exe -m src.holdout` | Learns the inferred rules on June to August, scores on September to November. |
 | `.venv\Scripts\python.exe -m src.predict` | Rewrites `predictions.csv`. |
 | `.venv\Scripts\python.exe -m src.chat_eval` | Asks the chat 13 test questions and checks the answers (real API calls, under 1 cent). Report in `docs/chat_eval.md`. |
+| `.venv\Scripts\python.exe -m src.rule_eval` | Gives Claude the real and example bulletins and checks the rule updates it drafts (real API calls, about 5 cents). Report in `docs/rule_eval.md`. |
 
 ## How it works
 
 ![System design](docs/design.svg)
 
-**Rules decide, AI explains.** Paid-or-denied is decided by deterministic, tested rules, never by a language model.
-That makes each prediction explainable, repeatable and traceable to a line in a payer document. The language model
-only explains findings and answers questions, using the rules' output as its context.
+**Rules decide; AI reads and explains; people approve.** Paid-or-denied is decided by deterministic, tested rules,
+never by a language model. That makes each prediction explainable, repeatable and traceable to a line in a payer
+document. Claude does the two jobs that need judgement on text:
+
+- **Reading new bulletins** (Sonnet 5.5). It can only propose changes to settings the rules already understand
+  (filing limit, daily maximum, rounding, modifiers, whole hours, authorization), each with an exact quote. Its output
+  is validated in code, proposals that change nothing are set aside, and anything else it finds is flagged as
+  needing a developer. A person approves each change after seeing its impact.
+- **Explaining claims** (Haiku 5.5), using the rules' findings, the evidence and the payer documents as context.
 
 Key points in the rules engine:
 
@@ -142,6 +152,13 @@ paid-or-denied call is right.
 act, in 60 to 100 words (`docs/chat_eval.md`, every answer shown in full). The first run had the facts right but three
 answers too long; the instructions were tightened and it was re-run.
 
+**Rule drafting.** Given each real bulletin together with the rules as they were before it, Claude reproduced the
+change written by hand: Northwind's 45-day filing limit from 1 August, and Harbor's weekend U3 from 1 September. It
+also handled three made-up bulletins: a new filing limit, a new daily maximum, and a care plan requirement the rules
+cannot express, which it flagged for a developer. 6 of 6 (`docs/rule_eval.md`). On the first run it also proposed
+"weekdays keep U2", which the bulletin restates but does not change. Rather than relying on prompt wording, the code
+now sets aside any proposal that leaves the setting as it is.
+
 ## Assumptions
 
 - **Users** are agency billing staff reviewing claims that others prepared. Care has already happened when a claim
@@ -167,13 +184,15 @@ answers too long; the instructions were tightened and it was re-run.
   or the daily maximum) and at EVV (chase unverified visits the same day), so problems never reach the claim.
 - **Manager view.** Assign the flagged queue to staff by payer or agency, and track throughput.
 - **Real deployment.** Hosted with a database and the agency's existing logins in place of the local JSON store.
+- **Tidy messy claim data from other systems.** Plain rules fix what they can (as now), Claude suggests values for the
+  rest from the valid options, and a person confirms uncertain ones; confirmed mappings are remembered.
 - **Confirm the inferred rules** with the payers, and keep learning the denial order from new outcomes.
 
 ## How it was built
 
 - **Claude Code** for most of the work: Sonnet 5.5 for building, Opus 5.5 for design and review passes.
   Every rule and number was checked against the data, and the tests encode those checks.
-- **Claude Haiku 5.5** inside the app for the chat.
+- **Inside the app:** Claude Haiku 5.5 for the chat; Claude Sonnet 5.5 for reading bulletins into rule updates.
 - **ChatGPT** for the first framework suggestion (Streamlit). A Streamlit prototype was built first and replaced
   with the current FastAPI app, which gave more control over how it looks and feels for daily use; it is in the git
   history.
@@ -183,9 +202,9 @@ answers too long; the instructions were tightened and it was re-run.
 
 ```
 src/            data.py, payers.py, rules.py, predict.py, backtest.py, holdout.py, actions.py, store.py, llm.py,
-                chat_eval.py, web/ (app.py, service.py, templates/, static/)
+                chat_eval.py, rule_drafts.py, rule_eval.py, web/ (app.py, service.py, templates/, static/)
 tests/          pytest suite
 data/           synthetic data pack (unchanged)
-docs/           design.svg (system design), chat_eval.md
+docs/           design.svg (system design), chat_eval.md, rule_eval.md
 predictions.csv predictions for claims_to_check.csv
 ```

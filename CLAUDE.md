@@ -47,6 +47,7 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 - `src/store.py`: reviewer edits, statuses and audit log in `var/store.json` (git-ignored). Source CSVs never modified; edits applied on top.
 - `actions.suggest_fix`: concrete one-click changes (units, modifier, submit-by date, valid auth lookup).
 - `src/llm.py`: Haiku 5.5 chat (claim context + all payer docs in a cached system prompt, effort low, answers cached per claim state). Needs ANTHROPIC_API_KEY in `.env`; shows an offline message without it. Chat history is in memory per (user, claim).
+- `src/rule_drafts.py`: Claude Sonnet 5.5 (`claude-sonnet-5-5`, structured output via `client.beta.messages.parse`, server-side fallbacks on) reads a pasted bulletin into `payers.RuleUpdate`s limited to `UPDATE_KINDS`; validated in code; no-op proposals set aside. Person approves on the Payer updates page after `service.preview_update` (claims changed + agreement with past outcomes). Approved updates stored in `store.json`, applied via `payers.apply_updates`. Eval: `python -m src.rule_eval` (6/6).
 - Team: demo user switcher (TEAM in `src/web/app.py`, cookie, no passwords); every edit/decision is attributed; Activity filters by person. Messages show as a fading toast.
 - Design: dark default with light toggle, no emoji, colour = action (fix amber, deadline sky, EVV violet, duplicate rose, ready green). User's preferences: no checkboxes, no side-by-side list+detail, plain professional labels.
 
