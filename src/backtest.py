@@ -14,9 +14,12 @@ from .data import Dataset, load_all
 from .predict import replay
 
 
-def run_backtest(ds: Dataset) -> pd.DataFrame:
-    """One row per historical claim: actual vs predicted status and code."""
-    history_v, _ = replay(ds)
+def run_backtest(ds: Dataset, history_verdicts=None) -> pd.DataFrame:
+    """One row per historical claim: actual vs predicted status and code.
+
+    Pass ``history_verdicts`` from an earlier ``replay`` to avoid running it twice.
+    """
+    history_v = history_verdicts if history_verdicts is not None else replay(ds)[0]
     pred = pd.DataFrame(
         [{"claim_id": v.claim_id, "pred_status": v.status, "pred_code": v.denial_code or ""}
          for v in history_v]

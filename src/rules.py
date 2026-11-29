@@ -50,6 +50,18 @@ class Ledger:
                 self.auth_used[c["auth_id"]] += c["units"]
             self.day_paid_units[(c["patient_id"], c["date_of_service"])] += c["units"]
 
+    def snapshot_for(self, c) -> "Ledger":
+        """Copy of the state this claim was judged against, so the UI can
+        re-check an edited version of it (what-if) without replaying."""
+        snap = Ledger()
+        snap.auth_used = defaultdict(float, self.auth_used)
+        day = (c["patient_id"], c["date_of_service"])
+        snap.day_paid_units[day] = self.day_paid_units.get(day, 0.0)
+        key = self.dup_key(c)
+        if key in self.seen:
+            snap.seen[key] = self.seen[key]
+        return snap
+
 
 class Context:
     def __init__(self, ds: Dataset, ledger: Ledger | None = None) -> None:
@@ -109,11 +121,14 @@ def check_d03_timely_filing(c, ctx: Context) -> Finding | None:
     days = (c["submitted_date"] - c["date_of_service"]).days
     if days <= limit:
         return None
+    deadline = c["date_of_service"] + pd.Timedelta(days=limit)
     return Finding(
         "D03", "Filed too late",
-        f"Claim is filed {days} days after the date of service; the limit is {limit} days.",
-        "Cannot be fixed by editing. Check for proof of timely filing or escalate for an appeal.",
-        {"days_elapsed": days, "limit_days": limit, "rule": payer.sources["filing"]},
+        f"Planned submission is {days} days after the date of service; the limit is {limit} days.",
+        f"Submit on or before {deadline:%d %b %Y}. If that date has passed, editing cannot fix "
+        "it: check for proof of timely filing or escalate for an appeal.",
+        {"days_elapsed": days, "limit_days": limit, "submit_by": deadline,
+         "rule": payer.sources["filing"]},
     )
 
 

@@ -36,6 +36,17 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 - No "today": judge each claim on the dates it carries.
 - Payers: PY01 Northwind, PY02 Harbor, PY03 Summit. Manuals and bulletins are in `data/payers/`. Denial codes in `data/denial_codes.md`.
 
+## Commands (from repo root, venv active)
+- App: `streamlit run src/app.py` (preview config in `.claude/launch.json`)
+- Tests: `python -m pytest -q` (includes headless UI tests via Streamlit AppTest)
+- Backtest: `python -m src.backtest` · Predictions: `python -m src.predict` -> `predictions.csv`
+
+## UI (built)
+- `src/actions.py` maps codes to actions (Fix / Submit sooner / Hold / Duplicate / Ready); no Streamlit import.
+- `src/ui/`: `state.py` (cached replay + ledger snapshots), `worklist.py` (KPIs, filters, table + detail side by side), `claim_panel.py` (verdict, evidence, what-if via `predict.recheck`, reviewer decision), `accuracy.py` (backtest).
+- Decisions live in `st.session_state` only (not persisted yet). Haiku chat will go in the claim panel as a 4th tab.
+- `get_state` is `st.cache_resource`: restart the server after changing non-UI modules.
+
 ## Conventions
 - Python, Streamlit UI, pandas. Model: Haiku 5.5 (`claude-haiku-5-5`) for per-claim/chat calls; Sonnet 5.5 for dev work.
 - API key only from the `ANTHROPIC_API_KEY` env var or git-ignored `.env`. Never commit or print it.

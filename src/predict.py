@@ -12,6 +12,7 @@ authorizations and daily maximums for the claims that follow.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -60,7 +61,9 @@ def in_submission_order(claims: pd.DataFrame) -> pd.DataFrame:
     return claims.sort_values(["submitted_date", "claim_id"]).reset_index(drop=True)
 
 
-def replay(ds: Dataset) -> tuple[list[Verdict], list[Verdict]]:
+def replay(
+    ds: Dataset, snapshots: dict[str, Ledger] | None = None
+) -> tuple[list[Verdict], list[Verdict]]:
     """Judge every claim, history and to-check, on one submission timeline.
 
     The two files overlap in time (submission dates interleave), and claims in
@@ -70,7 +73,8 @@ def replay(ds: Dataset) -> tuple[list[Verdict], list[Verdict]]:
     judged only against what was submitted before it.
 
     Returns (history verdicts, to-check verdicts). History verdicts are what the
-    backtest scores.
+    backtest scores. If ``snapshots`` is given it is filled with the ledger state
+    each to-check claim was judged against (used by ``recheck``).
     """
     timeline = pd.concat(
         [ds.history.assign(_checking=False), ds.to_check.assign(_checking=True)],
@@ -79,6 +83,8 @@ def replay(ds: Dataset) -> tuple[list[Verdict], list[Verdict]]:
     ctx = Context(ds)
     history_v, to_check_v = [], []
     for _, c in in_submission_order(timeline).iterrows():
+        if c["_checking"] and snapshots is not None:
+            snapshots[c["claim_id"]] = ctx.ledger.snapshot_for(c)
         v = predict_claim(c, ctx)
         if c["_checking"]:
             ctx.ledger.record(c, paid=v.status == "paid")
@@ -87,6 +93,13 @@ def replay(ds: Dataset) -> tuple[list[Verdict], list[Verdict]]:
             ctx.ledger.record(c, paid=c["status"] == "paid")
             history_v.append(v)
     return history_v, to_check_v
+
+
+def recheck(claim, ctx: Context, snapshot: Ledger) -> Verdict:
+    """Judge an edited claim against the state the original was judged on."""
+    local = copy.copy(ctx)
+    local.ledger = snapshot
+    return predict_claim(claim, local)
 
 
 def predict_all(ds: Dataset) -> list[Verdict]:
