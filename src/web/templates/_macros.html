@@ -1,0 +1,19 @@
+{# Colour token for an action kind or workflow status #}
+{% macro tone_of(kind=None, status=None) -%}
+  {%- if status -%}{{ {"approved": "ready", "on_hold": "hold", "returned": "deadline", "withdrawn": "muted"}[status] }}
+  {%- else -%}{{ {"fix": "fix", "deadline": "deadline", "hold": "hold", "duplicate": "dup", "ready": "ready"}[kind] }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro tag(text, tone) -%}
+  <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium bg-{{ tone }}/12 text-{{ tone }} ring-1 ring-inset ring-{{ tone }}/25 whitespace-nowrap">
+    <span class="size-1.5 rounded-full bg-{{ tone }}"></span>{{ text }}
+  </span>
+{%- endmacro %}
+
+{% macro bar(pct, tone="accent", label="") -%}
+  <div class="h-1.5 w-full rounded-full bg-raised overflow-hidden" role="progressbar"
+       aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (pct * 100) | round | int }}" aria-label="{{ label }}">
+    <div class="h-full rounded-full bg-{{ tone }}" style="width: {{ (pct * 100) | round(1) }}%"></div>
+  </div>
+{%- endmacro %}

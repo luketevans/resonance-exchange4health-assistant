@@ -37,11 +37,18 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 - Payers: PY01 Northwind, PY02 Harbor, PY03 Summit. Manuals and bulletins are in `data/payers/`. Denial codes in `data/denial_codes.md`.
 
 ## Commands (from repo root, venv active)
-- App: `streamlit run src/app.py` (preview config in `.claude/launch.json`)
+- Web app (main UI): `uvicorn src.web.app:app --reload --port 8000` -> http://localhost:8000
+- Old Streamlit prototype: `streamlit run src/app.py` (kept for comparison; both in `.claude/launch.json`)
 - Tests: `python -m pytest -q` (includes headless UI tests via Streamlit AppTest)
 - Backtest: `python -m src.backtest` · Predictions: `python -m src.predict` -> `predictions.csv`
 
-## UI (built)
+## Web UI (FastAPI + Jinja + HTMX + Tailwind, main UI)
+- `src/web/service.py` (no web code): replays after every edit (0.2 s), buckets claims (attention / ready / done), queue, suggestions, evidence. `src/web/app.py`: routes. Templates in `src/web/templates`, htmx + Tailwind browser build vendored in `src/web/static` (works offline except the Public Sans font).
+- `src/store.py`: reviewer edits, statuses and audit log in `var/store.json` (git-ignored). Source CSVs never modified; edits applied on top.
+- `actions.suggest_fix`: concrete one-click changes (units, modifier, submit-by date, valid auth lookup).
+- Design: dark default with light toggle, no emoji, colour = action (fix amber, deadline sky, EVV violet, duplicate rose, ready green). User's preferences: no checkboxes, no side-by-side list+detail, plain professional labels.
+
+## Streamlit UI (superseded prototype)
 - `src/actions.py` maps codes to actions (Fix / Submit sooner / Hold / Duplicate / Ready); no Streamlit import.
 - `src/ui/`: `state.py` (cached replay + ledger snapshots), `worklist.py` (KPIs, filters, table + detail side by side), `claim_panel.py` (verdict, evidence, what-if via `predict.recheck`, reviewer decision), `accuracy.py` (backtest).
 - Decisions live in `st.session_state` only (not persisted yet). Haiku chat will go in the claim panel as a 4th tab.

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tag %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">Activity</h1>
+<p class="mt-2 text-muted max-w-2xl">Every edit and decision, newest first. The original claim export is never changed; this log is the record of what was changed, by whom and why.</p>
+
+{% set tones = {"edit": "accent", "revert": "muted", "approved": "ready", "on_hold": "hold",
+                "returned": "deadline", "withdrawn": "muted", "reopen": "muted"} %}
+{% set names = {"edit": "Edited", "revert": "Reverted", "approved": "Approved", "on_hold": "On hold",
+                "returned": "Returned", "withdrawn": "Withdrawn", "reopen": "Reopened"} %}
+<div class="mt-8 rounded-xl border border-line bg-surface overflow-hidden">
+  {% for e in events %}
+    <a href="/claims/{{ e.claim_id }}" class="grid grid-cols-[9rem_6rem_8rem_1fr] gap-4 items-center px-5 py-3 border-b border-line last:border-b-0 hover:bg-raised text-sm">
+      <span class="text-muted">{{ e.time[:10] }} {{ e.time[11:16] }}</span>
+      <span class="font-medium">{{ e.claim_id }}</span>
+      <span>{{ tag(names.get(e.kind, e.kind), tones.get(e.kind, "muted")) }}</span>
+      <span class="min-w-0 truncate"><span>{{ e.detail }}</span> <span class="text-muted">by {{ e.user }}</span></span>
+    </a>
+  {% else %}
+    <div class="px-5 py-14 text-center">
+      <p class="font-medium">No activity yet.</p>
+      <p class="text-sm text-muted mt-1">Open a claim that needs attention to fix it or record a decision.</p>
+      <a href="/claims" class="inline-block mt-4 rounded-md bg-accent text-canvas font-medium text-sm px-4 py-2">Go to claims</a>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

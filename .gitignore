@@ -203,3 +203,6 @@ reference/
 
 # Private interview talking points (keep local)
 interview_notes.md
+
+# Local reviewer edits and audit log from the web app
+var/

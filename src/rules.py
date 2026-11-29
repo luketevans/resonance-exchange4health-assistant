@@ -67,13 +67,14 @@ class Context:
     def __init__(self, ds: Dataset, ledger: Ledger | None = None) -> None:
         self.ledger = ledger or Ledger()
         self.auths = ds.authorizations.set_index("auth_id")
+        # Plain dicts: rules run thousands of times per replay and pandas
+        # .loc lookups dominate the runtime.
+        self.auth_map: dict[str, dict] = self.auths.to_dict("index")
         daily = ds.evv_daily.set_index(["patient_id", "service_code", "visit_date"])
-        self.evv_daily = daily
-        self._evv_index = set(daily.index)
+        self.evv_map: dict[tuple, dict] = daily.to_dict("index")
 
-    def evv_for(self, c):
-        key = (c["patient_id"], c["service_code"], c["date_of_service"])
-        return self.evv_daily.loc[key] if key in self._evv_index else None
+    def evv_for(self, c) -> dict | None:
+        return self.evv_map.get((c["patient_id"], c["service_code"], c["date_of_service"]))
 
 
 # --------------------------------------------------------------------------- #
@@ -192,11 +193,11 @@ def check_d08_auth_invalid(c, ctx: Context) -> Finding | None:
     if pd.isna(c["auth_id"]):
         return None
     payer = PAYERS[c["payer"]]
-    if c["auth_id"] not in ctx.auths.index:
+    if c["auth_id"] not in ctx.auth_map:
         return Finding("D08", "Authorization not found",
                        f"Authorization {c['auth_id']} does not exist in the authorization records.",
                        "Check the authorization number for typos.", {"rule": payer.sources["auth"]})
-    a = ctx.auths.loc[c["auth_id"]]
+    a = ctx.auth_map[c["auth_id"]]
     problems = []
     if a["patient_id"] != c["patient_id"]:
         problems.append("belongs to a different member")
@@ -218,9 +219,9 @@ def check_d08_auth_invalid(c, ctx: Context) -> Finding | None:
 
 
 def check_d02_auth_exhausted(c, ctx: Context) -> Finding | None:
-    if pd.isna(c["auth_id"]) or c["auth_id"] not in ctx.auths.index:
+    if pd.isna(c["auth_id"]) or c["auth_id"] not in ctx.auth_map:
         return None
-    granted = ctx.auths.loc[c["auth_id"], "units_authorized"]
+    granted = ctx.auth_map[c["auth_id"]]["units_authorized"]
     used = ctx.ledger.auth_used[c["auth_id"]]
     remaining = granted - used
     if c["units"] <= remaining:

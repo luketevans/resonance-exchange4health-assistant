@@ -1,0 +1,97 @@
+{% from "_macros.html" import tag, tone_of %}
+<section id="claim-list">
+  <form class="flex flex-wrap items-center gap-3 mb-4"
+        hx-get="/claims" hx-target="#claim-list" hx-swap="outerHTML" hx-push-url="true"
+        hx-trigger="input changed delay:250ms from:input[name=q], change from:select">
+    <input type="hidden" name="tab" value="{{ tab }}">
+
+    {% if tab == "attention" %}
+      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by what is needed">
+        {% set chips = [("all", "All", counts.attention, None)] %}
+        {% for k, n in counts.kinds.items() %}{% set _ = chips.append((k, ACTIONS[k].label, n, tone_of(k))) %}{% endfor %}
+        {% for k, label, n, tone in chips %}
+          {% set on = kind == k %}
+          <a href="/claims?tab=attention&kind={{ k }}&payer={{ payer | urlencode }}&q={{ q | urlencode }}"
+             hx-target="#claim-list" hx-select="#claim-list" hx-swap="outerHTML" hx-push-url="true"
+                  class="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm border focus-visible:outline-2 focus-visible:outline-accent
+                         {{ 'border-ink/30 bg-raised text-ink' if on else 'border-line text-muted hover:text-ink hover:bg-raised' }}">
+            {% if tone %}<span class="size-2 rounded-full bg-{{ tone }}"></span>{% endif %}
+            {{ label }} <span class="text-muted">{{ n }}</span>
+          </a>
+        {% endfor %}
+        <input type="hidden" name="kind" value="{{ kind }}">
+      </div>
+    {% endif %}
+
+    <div class="ml-auto flex gap-2">
+      <select name="payer" aria-label="Payer"
+              class="bg-surface border border-line rounded-md text-sm px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-accent">
+        <option value="">All payers</option>
+        {% for p in payers %}<option {{ 'selected' if payer == p }}>{{ p }}</option>{% endfor %}
+      </select>
+      <input type="search" name="q" value="{{ q }}" placeholder="Claim or patient ID" aria-label="Search claims"
+             class="w-52 bg-surface border border-line rounded-md text-sm px-3 py-2 placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent">
+    </div>
+  </form>
+
+  {% if tab == "ready" and rows %}
+    <div class="flex items-center justify-between rounded-lg border border-ready/30 bg-ready/8 px-4 py-3 mb-4">
+      <p class="text-sm">These claims pass every payer rule we check. Approving sends them for submission as a batch.</p>
+      <form method="post" action="/claims/approve-ready">
+        <button class="shrink-0 rounded-md bg-ready text-canvas font-medium text-sm px-4 py-2 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ready">
+          Approve {{ counts.ready }} claims
+        </button>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="rounded-xl border border-line bg-surface overflow-hidden">
+    <div class="hidden md:grid grid-cols-[1fr_1.2fr_0.9fr_0.8fr_0.45fr_0.65fr_1.7fr_20px] gap-4 px-5 py-2.5 text-xs text-muted border-b border-line">
+      <span>Claim</span><span>Payer</span><span>Service</span><span>Date of service</span>
+      <span class="text-right">Units</span><span class="text-right">Billed</span>
+      <span>{{ "Status" if tab == "done" else "What's needed" if tab == "attention" else "Check" }}</span><span></span>
+    </div>
+    {% for r in rows %}
+      {% set tone = tone_of(status=r.status) if r.status else tone_of(r.kind) %}
+      <a href="/claims/{{ r.claim_id }}"
+         class="group relative grid grid-cols-2 md:grid-cols-[1fr_1.2fr_0.9fr_0.8fr_0.45fr_0.65fr_1.7fr_20px] gap-x-4 gap-y-1 items-center px-5 py-3 border-b border-line last:border-b-0 hover:bg-raised focus-visible:bg-raised focus-visible:outline-none">
+        <span class="absolute left-0 top-0 bottom-0 w-[3px] bg-{{ tone }} opacity-70"></span>
+        <span>
+          <span class="font-medium">{{ r.claim_id }}</span>
+          <span class="block text-xs text-muted">Patient {{ r.patient_id }}</span>
+        </span>
+        <span class="text-sm">{{ r.payer_name }}</span>
+        <span class="text-sm">{{ r.service }}</span>
+        <span class="text-sm">{{ r.date_of_service | d("%d %b") }}</span>
+        <span class="text-sm md:text-right">{{ r.units }}</span>
+        <span class="text-sm md:text-right">{{ r.amount | money }}</span>
+        <span class="flex items-center gap-2 min-w-0">
+          {% if r.status %}
+            {{ tag(STATUSES[r.status], tone) }}
+          {% elif tab == "attention" %}
+            <span class="size-2 shrink-0 rounded-full bg-{{ tone }}" title="{{ ACTIONS[r.kind].label }}"></span>
+            <span class="text-sm truncate">{{ r.issue }}</span>
+          {% else %}
+            <span class="text-sm text-muted">No issues found</span>
+          {% endif %}
+          {% if r.edited %}<span class="text-xs text-muted border border-line rounded px-1.5">Edited</span>{% endif %}
+        </span>
+        <svg class="hidden md:block text-muted group-hover:text-ink" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+    {% else %}
+      <div class="px-5 py-14 text-center">
+        {% if tab == "attention" and not q and not payer and kind == "all" %}
+          <p class="font-medium">Nothing needs attention.</p>
+          <p class="text-sm text-muted mt-1">Every flagged claim has been fixed or has a decision.</p>
+        {% elif tab == "done" %}
+          <p class="font-medium">No decisions yet.</p>
+          <p class="text-sm text-muted mt-1">Claims you approve, hold, return or withdraw appear here.</p>
+        {% else %}
+          <p class="font-medium">No claims match these filters.</p>
+          <p class="text-sm text-muted mt-1">Clear the search or choose a different payer.</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+  <p class="text-xs text-muted mt-3">{{ rows | length }} claim{{ 's' if rows | length != 1 }}</p>
+</section>

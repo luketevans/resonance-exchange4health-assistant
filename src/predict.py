@@ -82,7 +82,7 @@ def replay(
     )
     ctx = Context(ds)
     history_v, to_check_v = [], []
-    for _, c in in_submission_order(timeline).iterrows():
+    for c in in_submission_order(timeline).to_dict("records"):
         if c["_checking"] and snapshots is not None:
             snapshots[c["claim_id"]] = ctx.ledger.snapshot_for(c)
         v = predict_claim(c, ctx)

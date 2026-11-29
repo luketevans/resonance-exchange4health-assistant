@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tag, tone_of, bar %}
+{% block title %}{{ v.row.claim_id }}{% endblock %}
+{% block content %}
+{% set r = v.row %}{% set c = v.claim %}{% set verdict = v.verdict %}{% set ev = v.evidence %}
+{% set tone = tone_of(status=r.status) if r.status else tone_of(r.kind) %}
+{% set payer_short = v.payer.name.split()[0] %}
+
+{# ---- navigation ---------------------------------------------------- #}
+<div class="flex items-center justify-between mb-6 text-sm">
+  <a href="/claims?tab={{ r.bucket }}" class="inline-flex items-center gap-1.5 text-muted hover:text-ink">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    {{ TABS[r.bucket] }}
+  </a>
+  {% if v.queue_pos is not none %}
+    <div class="flex items-center gap-3">
+      <span class="text-muted">Claim {{ v.queue_pos + 1 }} of {{ v.queue_len }} needing attention</span>
+      <a {% if v.prev_id %}href="/claims/{{ v.prev_id }}"{% endif %} aria-label="Previous claim"
+         class="p-1.5 rounded-md border border-line {{ 'hover:bg-raised' if v.prev_id else 'opacity-40 pointer-events-none' }}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></a>
+      <a {% if v.next_id %}href="/claims/{{ v.next_id }}"{% endif %} aria-label="Next claim"
+         class="p-1.5 rounded-md border border-line {{ 'hover:bg-raised' if v.next_id else 'opacity-40 pointer-events-none' }}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></a>
+    </div>
+  {% endif %}
+</div>
+
+{# ---- identity -------------------------------------------------------- #}
+<div class="flex flex-wrap items-center gap-3">
+  <h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">{{ r.claim_id }}</h1>
+  {{ tag(STATUSES[r.status] if r.status else ACTIONS[r.kind].label, tone) }}
+  {% if r.edited %}<span class="text-xs text-muted border border-line rounded px-1.5 py-0.5">Edited</span>{% endif %}
+</div>
+<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+  <div><dt class="text-muted inline">Patient</dt> <dd class="inline ml-1">{{ c.patient_id }}</dd></div>
+  <div><dt class="text-muted inline">Service</dt> <dd class="inline ml-1">{{ r.service }} ({{ c.service_code }})</dd></div>
+  <div><dt class="text-muted inline">Date of service</dt> <dd class="inline ml-1">{{ c.date_of_service | d("%a %d %b %Y") }}</dd></div>
+  <div><dt class="text-muted inline">Payer</dt> <dd class="inline ml-1">{{ v.payer.name }}</dd></div>
+  <div><dt class="text-muted inline">Agency</dt> <dd class="inline ml-1">{{ c.agency_id }}</dd></div>
+  <div><dt class="text-muted inline">Billed</dt> <dd class="inline ml-1">{{ r.amount | money }}</dd></div>
+</dl>
+
+{# ---- verdict: the one statement this page exists to make ------------ #}
+<section class="mt-8 relative rounded-xl border border-{{ tone }}/35 bg-{{ tone }}/8 px-7 py-6 overflow-hidden">
+  <span class="absolute left-0 inset-y-0 w-1.5 bg-{{ tone }}"></span>
+  {% if r.status %}
+    <p class="text-xl font-semibold tracking-tight">{{ STATUSES[r.status] }}.</p>
+    <p class="mt-2 text-muted">
+      {{ v.status.user }} on {{ v.status.time[:10] }} at {{ v.status.time[11:16] }}{% if v.status.override %}, despite a predicted denial{% endif %}.
+      {% if v.status.note %}Note: {{ v.status.note }}{% endif %}
+    </p>
+  {% elif verdict.primary is none %}
+    <p class="text-xl font-semibold tracking-tight">{{ payer_short }} should pay this claim.</p>
+    <p class="mt-2 text-muted max-w-3xl">It passes every rule we check for {{ v.payer.name }}. About {{ "%.0f" % (D99_BASE_RATE * 100) }}% of claims are still referred for manual review for reasons the data does not show.</p>
+  {% else %}
+    <p class="text-xl font-semibold tracking-tight">{{ payer_short }} will likely deny this claim: {{ verdict.primary.title | lower }}.</p>
+    <p class="mt-2 max-w-3xl">{{ verdict.primary.message }}</p>
+    <p class="mt-1 text-sm text-muted">Expected denial code {{ verdict.denial_code }} ({{ DENIAL_CODES[verdict.denial_code] | lower }}). Source: {{ verdict.primary.evidence.get("rule", "") }}.</p>
+
+    {% if verdict.also_broken %}
+      <div class="mt-4 text-sm">
+        <p class="font-medium">It also breaks</p>
+        <ul class="mt-1 space-y-1">
+          {% for f in verdict.also_broken %}<li><span class="font-medium">{{ f.title }}.</span> <span class="text-muted">{{ f.message }}</span></li>{% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    {% set s = v.suggestion %}
+    {% if s %}
+      <div class="mt-5 pt-5 border-t border-{{ tone }}/25 flex flex-wrap items-start justify-between gap-4">
+        <div class="text-sm">
+          <p class="font-medium">Recommended</p>
+          <ul class="mt-1 space-y-0.5">
+            {% for step in s.steps %}<li>{{ step }}</li>{% endfor %}
+            {% for u in s.unresolved %}<li class="text-muted">{{ u }}</li>{% endfor %}
+          </ul>
+        </div>
+        {% if s.changes %}
+          {% set ch = s.changes %}
+          <button type="button"
+                  hx-get="/claims/{{ r.claim_id }}/edit?units={{ ch.get('units', r.units) }}&modifier={{ ch.get('modifier', c.modifier | blank) }}&auth_id={{ ch.get('auth_id', c.auth_id | blank) }}&submitted_date={{ (ch.get('submitted_date') or c.submitted_date) | d('%Y-%m-%d') }}&suggested=1"
+                  hx-target="#edit-card" hx-swap="outerHTML show:#edit-card:top"
+                  class="rounded-md bg-accent text-canvas font-medium text-sm px-4 py-2 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+            Apply recommended fix
+          </button>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+</section>
+
+<div class="mt-8 grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-8">
+  {# ---- left: edit and decide ---------------------------------------- #}
+  <div class="space-y-8">
+    {% include "_edit_card.html" %}
+
+    <section aria-labelledby="decide-h">
+      <h2 id="decide-h" class="font-semibold">Decision</h2>
+      {% if r.status %}
+        <form method="post" action="/claims/{{ r.claim_id }}/reopen" class="mt-3">
+          <button class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Reopen claim</button>
+        </form>
+      {% else %}
+        <p class="text-sm text-muted mt-1">The assistant only recommends. You decide what happens to the claim, and the decision is logged.</p>
+        <form method="post" action="/claims/{{ r.claim_id }}/decide" class="mt-4 space-y-3">
+          <label class="block text-sm" for="note">Note <span class="text-muted">(required to approve a claim we expect to be denied)</span></label>
+          <textarea id="note" name="note" rows="2" placeholder="For example: coordinator confirmed the visit times"
+                    class="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent"></textarea>
+          <div class="flex flex-wrap gap-2">
+            {% if verdict.primary is none %}
+              <button name="status" value="approved" class="rounded-md bg-ready text-canvas font-medium text-sm px-4 py-2 hover:opacity-90">Approve for submission</button>
+              <button name="status" value="returned" class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Return to preparer</button>
+            {% else %}
+              {% if r.kind == "duplicate" %}
+                <button name="status" value="withdrawn" class="rounded-md bg-dup text-canvas font-medium text-sm px-4 py-2 hover:opacity-90">Withdraw claim</button>
+              {% endif %}
+              {% if r.kind == "hold" %}
+                <button name="status" value="on_hold" class="rounded-md bg-hold text-canvas font-medium text-sm px-4 py-2 hover:opacity-90">Hold for EVV</button>
+              {% endif %}
+              <button name="status" value="returned" class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Return to preparer</button>
+              {% if r.kind != "hold" %}<button name="status" value="on_hold" class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Put on hold</button>{% endif %}
+              {% if r.kind != "duplicate" %}<button name="status" value="withdrawn" class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Withdraw</button>{% endif %}
+              <button name="status" value="approved" class="rounded-md border border-line px-4 py-2 text-sm text-muted hover:text-ink hover:bg-raised">Approve anyway</button>
+            {% endif %}
+          </div>
+        </form>
+      {% endif %}
+    </section>
+  </div>
+
+  {# ---- right: evidence and history ---------------------------------- #}
+  <aside class="space-y-6">
+    <section class="rounded-xl border border-line bg-surface p-5" aria-labelledby="ev-h">
+      <h2 id="ev-h" class="font-semibold">Evidence</h2>
+
+      <div class="mt-4">
+        <h3 class="text-sm font-medium">Visit verification</h3>
+        {% if ev.visits %}
+          <ul class="mt-2 space-y-1.5 text-sm">
+            {% for visit in ev.visits %}
+              {% set vt = {"verified": "ready", "rejected": "dup", "manual_edit_pending": "fix"}[visit.verification_status] %}
+              <li class="flex items-center justify-between gap-3">
+                <span>{{ visit.clock_in | d("%H:%M") }} to {{ visit.clock_out | d("%H:%M") }}, {{ "%.0f" % visit.minutes }} min</span>
+                {{ tag(visit.verification_status.replace("_", " ").capitalize(), vt) }}
+              </li>
+            {% endfor %}
+          </ul>
+          <p class="mt-2 text-sm text-muted">{{ "%.0f" % ev.verified_minutes }} verified minutes support {{ ev.supported_units }} units ({{ ev.rounding }}). The claim bills {{ r.units }}.</p>
+        {% else %}
+          <p class="mt-1 text-sm text-muted">No visit is recorded for this patient, service and date.</p>
+        {% endif %}
+      </div>
+
+      <div class="mt-5 pt-5 border-t border-line">
+        <h3 class="text-sm font-medium">Authorization</h3>
+        {% if not ev.auth %}
+          <p class="mt-1 text-sm text-muted">No authorization number on the claim.</p>
+        {% elif ev.auth.missing %}
+          <p class="mt-1 text-sm text-muted">{{ ev.auth.id }} is not in the authorization records.</p>
+        {% else %}
+          {% set a = ev.auth %}
+          <p class="mt-1 text-sm">{{ a.id }}, {{ a.service_code }} for {{ a.patient_id }}, {{ a.start_date | d("%d %b") }} to {{ a.end_date | d("%d %b %Y") }}</p>
+          <div class="mt-2">{{ bar(a.pct, "dup" if a.remaining < r.units else "accent", "Authorization used") }}</div>
+          <p class="mt-1.5 text-sm text-muted">{{ a.used }} of {{ a.units_authorized | int }} units used before this claim. {{ a.remaining }} left; the claim needs {{ r.units }}.</p>
+        {% endif %}
+      </div>
+
+      <div class="mt-5 pt-5 border-t border-line">
+        <h3 class="text-sm font-medium">Filing window</h3>
+        {% if ev.filing %}
+          {% set f = ev.filing %}
+          <div class="mt-2">{{ bar(f.pct, "dup" if f.late else "accent", "Filing window used") }}</div>
+          <p class="mt-1.5 text-sm text-muted">Submit by {{ f.deadline | d }} ({{ f.limit }} days). Planned for {{ c.submitted_date | d }}, day {{ f.days }}.</p>
+        {% else %}
+          <p class="mt-1 text-sm text-muted">{{ v.payer.name }} has no filing limit.</p>
+        {% endif %}
+      </div>
+
+      {% if ev.daily %}
+        <div class="mt-5 pt-5 border-t border-line">
+          <h3 class="text-sm font-medium">Daily maximum</h3>
+          <div class="mt-2">{{ bar([ev.daily.total / ev.daily.max, 1] | min, "dup" if ev.daily.total > ev.daily.max else "accent", "Daily units") }}</div>
+          <p class="mt-1.5 text-sm text-muted">{{ ev.daily.already }} units already paid that day; this claim makes {{ ev.daily.total }} of {{ ev.daily.max }}.</p>
+        </div>
+      {% endif %}
+    </section>
+
+    <section aria-labelledby="hist-h">
+      <h2 id="hist-h" class="font-semibold">History</h2>
+      {% if v.events %}
+        <ol class="mt-3 space-y-3 text-sm border-l border-line pl-4">
+          {% for e in v.events %}
+            <li><p>{{ e.detail }}</p><p class="text-xs text-muted">{{ e.user }}, {{ e.time[:10] }} {{ e.time[11:16] }}</p></li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="mt-1 text-sm text-muted">No changes yet. Edits and decisions on this claim are recorded here.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

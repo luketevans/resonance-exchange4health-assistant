@@ -1,0 +1,65 @@
+{% set r = v.row %}{% set c = v.claim %}{% set o = v.original %}
+{% set f = form or {
+    "units": r.units,
+    "modifier": c.modifier | blank,
+    "auth_id": c.auth_id | blank,
+    "submitted_date": c.submitted_date | d("%Y-%m-%d")} %}
+<section id="edit-card" class="rounded-xl border border-line bg-surface p-5" aria-labelledby="edit-h">
+  <div class="flex items-baseline justify-between">
+    <h2 id="edit-h" class="font-semibold">Claim details</h2>
+    {% if suggested %}<span class="text-sm text-accent">Recommended fix filled in. Review it, then save.</span>{% endif %}
+  </div>
+  <p class="text-sm text-muted mt-1">Changes are checked against the payer rules as you type. Nothing is saved until you choose Save changes.</p>
+
+  <form id="edit-form" method="post" action="/claims/{{ r.claim_id }}/save" class="mt-4">
+    <div class="grid sm:grid-cols-2 gap-4"
+         hx-get="/claims/{{ r.claim_id }}/edit" hx-include="#edit-form"
+         hx-trigger="input changed delay:300ms, change"
+         hx-target="#preview-result" hx-select="#preview-result" hx-swap="outerHTML">
+      {% macro field(name, label, original, help="") %}
+        <label class="block">
+          <span class="text-sm">{{ label }}</span>
+          {{ caller() }}
+          {% if original is not none and (original | string) != (f[name] | string) %}
+            <span class="block text-xs text-muted mt-1">Originally {{ original or "none" }}</span>
+          {% elif help %}<span class="block text-xs text-muted mt-1">{{ help }}</span>{% endif %}
+        </label>
+      {% endmacro %}
+      {% set input_cls = "mt-1 w-full bg-canvas border border-line rounded-md px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent" %}
+
+      {% call field("units", "Units", o.units | int, "15 minutes each") %}
+        <input name="units" type="number" min="1" max="96" value="{{ f.units }}" class="{{ input_cls }}">
+      {% endcall %}
+      {% call field("modifier", "Modifier", o.modifier | blank) %}
+        <select name="modifier" class="{{ input_cls }}">
+          {% for m in ["", "U1", "U2", "U3"] %}<option value="{{ m }}" {{ 'selected' if f.modifier == m }}>{{ m or "None" }}</option>{% endfor %}
+        </select>
+      {% endcall %}
+      {% call field("auth_id", "Authorization number", o.auth_id | blank) %}
+        <input name="auth_id" value="{{ f.auth_id }}" placeholder="None" class="{{ input_cls }} uppercase placeholder:normal-case placeholder:text-muted">
+      {% endcall %}
+      {% call field("submitted_date", "Submission date", o.submitted_date | d("%Y-%m-%d")) %}
+        <input name="submitted_date" type="date" value="{{ f.submitted_date }}" class="{{ input_cls }}">
+      {% endcall %}
+    </div>
+
+    <div id="preview-result" class="mt-4">
+      {% if preview is not none %}
+        {% if preview.primary is none %}
+          <p class="rounded-md border border-ready/35 bg-ready/10 px-3 py-2 text-sm">With these details the claim passes every rule we check.</p>
+        {% else %}
+          <p class="rounded-md border border-dup/35 bg-dup/10 px-3 py-2 text-sm">
+            Still likely to be denied: {{ preview.primary.title | lower }}. {{ preview.primary.message }}
+          </p>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="mt-4 flex items-center gap-2">
+      <button class="rounded-md bg-accent text-canvas font-medium text-sm px-4 py-2 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Save changes</button>
+      {% if r.edited %}
+        <button formaction="/claims/{{ r.claim_id }}/revert" class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Revert to original</button>
+      {% endif %}
+    </div>
+  </form>
+</section>

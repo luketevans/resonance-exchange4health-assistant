@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import bar %}
+{% block title %}Claims{% endblock %}
+{% block content %}
+{% set first = USER_NAME.split()[0] %}
+<section class="mb-8">
+  <h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">{{ greeting }}, {{ first }}.</h1>
+  <p class="mt-2 text-muted max-w-2xl">
+    {% if counts.attention %}
+      {{ counts.attention }} unsubmitted claim{{ 's' if counts.attention != 1 }} will likely be denied as they stand.
+      Fix them, hold them or send them back before they go to the payer.
+    {% else %}
+      Nothing is waiting on you. Every unsubmitted claim either passes the payer rules or has a decision.
+    {% endif %}
+  </p>
+  {% if counts.flagged %}
+    <div class="mt-5 max-w-md">
+      <div class="flex justify-between text-sm mb-2">
+        <span class="text-muted">Flagged claims resolved</span>
+        <span class="font-medium">{{ counts.resolved }} of {{ counts.flagged }}</span>
+      </div>
+      {{ bar(counts.resolved / counts.flagged, "accent", "Flagged claims resolved") }}
+    </div>
+  {% endif %}
+</section>
+
+{# The two numbers that matter double as the tabs #}
+<nav class="grid sm:grid-cols-2 gap-4 mb-2" aria-label="Claim groups">
+  {% for key, label, sub, tone in [
+      ("attention", "Likely to be denied", "Needs a decision before submission", "fix"),
+      ("ready", "Ready to submit", "Pass every payer rule we check", "ready")] %}
+    {% set on = tab == key %}
+    <a href="/claims?tab={{ key }}"
+       class="group relative rounded-xl border px-5 py-4 transition-colors focus-visible:outline-2 focus-visible:outline-accent
+              {{ 'border-' ~ tone ~ '/50 bg-' ~ tone ~ '/8' if on else 'border-line bg-surface hover:bg-raised' }}">
+      <span class="absolute left-0 top-4 bottom-4 w-1 rounded-r bg-{{ tone }} {{ '' if on else 'opacity-40' }}"></span>
+      <div class="flex items-baseline justify-between">
+        <span class="font-medium">{{ label }}</span>
+        <span class="text-3xl font-semibold tracking-tight text-{{ tone }}">{{ counts[key] }}</span>
+      </div>
+      <p class="text-sm text-muted mt-1">{{ sub }}</p>
+    </a>
+  {% endfor %}
+</nav>
+<div class="flex justify-end mb-6">
+  <a href="/claims?tab=done" class="text-sm {{ 'text-ink font-medium' if tab == 'done' else 'text-muted hover:text-ink' }}">
+    Done ({{ counts.done }})
+  </a>
+</div>
+
+{% include "_claim_list.html" %}
+{% endblock %}
