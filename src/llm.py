@@ -23,7 +23,8 @@ from dotenv import load_dotenv
 from .actions import DENIAL_CODES, SERVICE_NAMES
 from .payers import PAYERS
 
-load_dotenv()  # picks up ANTHROPIC_API_KEY from a git-ignored .env, if present
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"  # git-ignored; holds ANTHROPIC_API_KEY
+load_dotenv(ENV_FILE)
 
 MODEL = "claude-haiku-5-5"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -135,6 +136,9 @@ class ClaimChat:
 
     @staticmethod
     def available() -> bool:
+        # Re-read .env each time so adding the key never needs a restart.
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            load_dotenv(ENV_FILE, override=True)
         return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
     def _client_or_none(self) -> anthropic.Anthropic | None:
@@ -152,7 +156,7 @@ class ClaimChat:
         client = self._client_or_none()
         if client is None:
             yield ("The assistant is not connected: no ANTHROPIC_API_KEY is set. Add it to a .env file "
-                   "in the project folder and restart the app.")
+                   "in the project folder (next to README.md), save it and ask again.")
             return
 
         # Earlier turns hold only the questions and answers; the claim as it stands *now*
