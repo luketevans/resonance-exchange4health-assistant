@@ -132,3 +132,34 @@ def test_sort_by_billed_amount(client):
 def test_reset_clears_edits_and_history(client, svc):
     client.post("/reset")
     assert svc.store.edits == {} and svc.store.status == {} and svc.store.events == []
+
+
+def test_user_switcher_attributes_actions(client, svc):
+    client.cookies.set("user", "Priya Shah")
+    cid = next(c for c, v in svc.verdicts.items() if v.status == "denied" and svc.store.status_of(c) is None)
+    client.post(f"/claims/{cid}/decide", data={"status": "returned", "note": "Check visit times"})
+    assert svc.store.status[cid]["user"] == "Priya Shah"
+    page = client.get("/activity", params={"person": "Priya Shah"}).text
+    assert cid in page
+    client.cookies.set("user", "Not A Member")
+    assert "Alex Morgan" in client.get("/claims").text  # unknown names fall back to the default
+    client.cookies.delete("user")
+
+
+def test_chat_endpoint_streams_and_keeps_history(client, svc, monkeypatch):
+    import src.web.app as web
+    monkeypatch.setattr(web.chat, "ask", lambda ctx, history, q: iter(["Because ", "units exceed EVV."]))
+    cid = next(iter(svc.verdicts))
+    r = client.post(f"/claims/{cid}/chat", data={"question": "Why?"})
+    assert r.text == "Because units exceed EVV."
+    page = client.get(f"/claims/{cid}").text
+    assert "Because units exceed EVV." in page
+
+
+def test_daily_max_wording_without_prior_units(svc):
+    for v in svc.verdicts.values():
+        for f in v.findings:
+            if f.code == "D06" and f.evidence["already_paid"] == 0:
+                assert "With 0 units" not in f.message and "alone" in f.message
+                return
+    pytest.skip("no D06 claim with zero prior units")

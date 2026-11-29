@@ -46,6 +46,8 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 - `src/web/service.py` (no web code): replays after every edit (0.2 s), buckets claims (attention / ready / done), queue, suggestions, evidence. `src/web/app.py`: routes. Templates in `src/web/templates`, htmx + Tailwind browser build vendored in `src/web/static` (works offline except the Public Sans font).
 - `src/store.py`: reviewer edits, statuses and audit log in `var/store.json` (git-ignored). Source CSVs never modified; edits applied on top.
 - `actions.suggest_fix`: concrete one-click changes (units, modifier, submit-by date, valid auth lookup).
+- `src/llm.py`: Haiku 5.5 chat (claim context + all payer docs in a cached system prompt, effort low, answers cached per claim state). Needs ANTHROPIC_API_KEY in `.env`; shows an offline message without it. Chat history is in memory per (user, claim).
+- Team: demo user switcher (TEAM in `src/web/app.py`, cookie, no passwords); every edit/decision is attributed; Activity filters by person. Messages show as a fading toast.
 - Design: dark default with light toggle, no emoji, colour = action (fix amber, deadline sky, EVV violet, duplicate rose, ready green). User's preferences: no checkboxes, no side-by-side list+detail, plain professional labels.
 
 ## Streamlit UI (superseded prototype)

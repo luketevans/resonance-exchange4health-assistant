@@ -169,10 +169,15 @@ def check_d06_daily_max(c, ctx: Context) -> Finding | None:
     total = already + c["units"]
     if total <= payer.daily_max_units:
         return None
+    if already:
+        message = (f"With {int(already)} units already paid that day, this claim takes the member "
+                   f"to {int(total)} units; the daily maximum is {payer.daily_max_units}.")
+    else:
+        message = (f"This claim alone bills {int(total)} units for the day; the daily maximum "
+                   f"is {payer.daily_max_units} units per member.")
     return Finding(
         "D06", "Daily unit maximum exceeded",
-        f"With {int(already)} units already paid that day, this claim takes the member to "
-        f"{int(total)} units; the daily maximum is {payer.daily_max_units}.",
+        message,
         f"Reduce units to at most {max(int(payer.daily_max_units - already), 0)}.",
         {"already_paid": int(already), "max": payer.daily_max_units, "rule": payer.sources["daily_max"]},
     )
@@ -226,10 +231,15 @@ def check_d02_auth_exhausted(c, ctx: Context) -> Finding | None:
     remaining = granted - used
     if c["units"] <= remaining:
         return None
+    if used:
+        message = (f"Authorization has {int(remaining)} units left ({int(used)} of {int(granted)} "
+                   f"used) but the claim bills {int(c['units'])}.")
+    else:
+        message = (f"Authorization covers {int(granted)} units in total, fewer than the "
+                   f"{int(c['units'])} this claim bills.")
     return Finding(
         "D02", "Units exceed authorization",
-        f"Authorization has {int(remaining)} units left ({int(used)} of {int(granted)} used) "
-        f"but the claim bills {int(c['units'])}.",
+        message,
         "Request an authorization extension, or reduce units to the balance.",
         {"remaining": int(remaining), "granted": int(granted), "rule": PAYERS[c["payer"]].sources["auth"]},
     )

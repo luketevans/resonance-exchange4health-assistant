@@ -2,7 +2,7 @@
 {% from "_macros.html" import bar %}
 {% block title %}Claims{% endblock %}
 {% block content %}
-{% set first = USER_NAME.split()[0] %}
+{% set first = user.split()[0] %}
 <section class="mb-8">
   <h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">{{ greeting }}, {{ first }}.</h1>
   <p class="mt-2 text-muted max-w-2xl">

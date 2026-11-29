@@ -131,6 +131,46 @@
 
   {# ---- right: evidence and history ---------------------------------- #}
   <aside class="space-y-6">
+    <section id="assistant" class="rounded-xl border border-line bg-surface flex flex-col" aria-labelledby="ai-h">
+      <div class="flex items-center justify-between px-5 pt-4">
+        <h2 id="ai-h" class="font-semibold">Ask about this claim</h2>
+        {% if chat_turns %}
+          <form method="post" action="/claims/{{ r.claim_id }}/chat/clear">
+            <button class="text-xs text-muted hover:text-ink">Clear</button>
+          </form>
+        {% endif %}
+      </div>
+      <p class="px-5 mt-1 text-xs text-muted">Answers come from Claude Haiku, using this claim's findings and the payer's documents. It explains; it does not decide.</p>
+
+      <div id="chat-log" class="px-5 mt-3 space-y-3 max-h-[26rem] overflow-y-auto text-sm" aria-live="polite">
+        {% for t in chat_turns %}
+          {% if t.role == "user" %}
+            <div class="ml-8 rounded-lg bg-raised px-3 py-2">{{ t.content }}</div>
+          {% else %}
+            <div class="chat-answer space-y-2 leading-relaxed">{{ t.content | md | safe }}</div>
+          {% endif %}
+        {% endfor %}
+      </div>
+
+      {% if not chat_turns %}
+        <div class="px-5 mt-1 flex flex-col items-start gap-1.5" id="chat-suggestions">
+          {% for q in suggested_questions %}
+            {% if not (q.startswith("Why will") and verdict.primary is none) %}
+              <button type="button" data-question="{{ q }}"
+                      class="text-left text-sm rounded-full border border-line px-3 py-1 text-muted hover:text-ink hover:bg-raised">{{ q }}</button>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <form id="chat-form" class="m-4 mt-3 flex gap-2" data-url="/claims/{{ r.claim_id }}/chat" hx-boost="false">
+        <label for="chat-q" class="sr-only">Question</label>
+        <input id="chat-q" name="question" autocomplete="off" maxlength="1000" required
+               placeholder="{{ 'Ask a question about this claim' if chat_ready else 'Assistant offline: no API key set' }}"
+               class="flex-1 bg-canvas border border-line rounded-md px-3 py-2 text-sm placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent">
+        <button class="rounded-md bg-accent text-canvas font-medium text-sm px-3.5 py-2 hover:opacity-90 disabled:opacity-50">Ask</button>
+      </form>
+    </section>
     <section class="rounded-xl border border-line bg-surface p-5" aria-labelledby="ev-h">
       <h2 id="ev-h" class="font-semibold">Evidence</h2>
 
@@ -162,7 +202,7 @@
           {% set a = ev.auth %}
           <p class="mt-1 text-sm">{{ a.id }}, {{ a.service_code }} for {{ a.patient_id }}, {{ a.start_date | d("%d %b") }} to {{ a.end_date | d("%d %b %Y") }}</p>
           <div class="mt-2">{{ bar(a.pct, "dup" if a.remaining < r.units else "accent", "Authorization used") }}</div>
-          <p class="mt-1.5 text-sm text-muted">{{ a.used }} of {{ a.units_authorized | int }} units used before this claim. {{ a.remaining }} left; the claim needs {{ r.units }}.</p>
+          <p class="mt-1.5 text-sm text-muted">{% if a.used %}{{ a.used }} of {{ a.units_authorized | int }} units used before this claim. {{ a.remaining }} left; the claim needs {{ r.units }}.{% else %}None of the {{ a.units_authorized | int }} units used yet; the claim needs {{ r.units }}.{% endif %}</p>
         {% endif %}
       </div>
 
@@ -181,7 +221,7 @@
         <div class="mt-5 pt-5 border-t border-line">
           <h3 class="text-sm font-medium">Daily maximum</h3>
           <div class="mt-2">{{ bar([ev.daily.total / ev.daily.max, 1] | min, "dup" if ev.daily.total > ev.daily.max else "accent", "Daily units") }}</div>
-          <p class="mt-1.5 text-sm text-muted">{{ ev.daily.already }} units already paid that day; this claim makes {{ ev.daily.total }} of {{ ev.daily.max }}.</p>
+          <p class="mt-1.5 text-sm text-muted">{% if ev.daily.already %}{{ ev.daily.already }} units already paid that day; this claim makes {{ ev.daily.total }} of {{ ev.daily.max }}.{% else %}No other units paid for this member that day; this claim alone is {{ ev.daily.total }} of {{ ev.daily.max }}.{% endif %}</p>
         </div>
       {% endif %}
     </section>
@@ -200,4 +240,74 @@
     </section>
   </aside>
 </div>
+
+<script>
+  (function () {
+    var form = document.getElementById("chat-form");
+    if (!form || form.dataset.bound) return;
+    form.dataset.bound = "1";
+    var log = document.getElementById("chat-log");
+    var input = document.getElementById("chat-q");
+
+    function esc(s) { return s.replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
+    // Same tiny markdown as the server: **bold** and "- " lists only.
+    function md(text) {
+      var out = [], inList = false;
+      esc(text).split("\n").forEach(function (line) {
+        line = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        var t = line.replace(/^\s+/, "");
+        if (t.indexOf("- ") === 0 || t.indexOf("* ") === 0) {
+          if (!inList) { out.push('<ul class="list-disc pl-5 space-y-0.5">'); inList = true; }
+          out.push("<li>" + t.slice(2) + "</li>");
+          return;
+        }
+        if (inList) { out.push("</ul>"); inList = false; }
+        if (line.trim()) out.push("<p>" + line + "</p>");
+      });
+      if (inList) out.push("</ul>");
+      return out.join("");
+    }
+
+    async function ask(question) {
+      var sugg = document.getElementById("chat-suggestions");
+      if (sugg) sugg.remove();
+      var q = document.createElement("div");
+      q.className = "ml-8 rounded-lg bg-raised px-3 py-2";
+      q.textContent = question;
+      var a = document.createElement("div");
+      a.className = "chat-answer space-y-2 leading-relaxed text-muted";
+      a.textContent = "Thinking...";
+      log.append(q, a);
+      log.scrollTop = log.scrollHeight;
+      form.querySelector("button").disabled = true;
+      input.value = "";
+      var text = "";
+      try {
+        var res = await fetch(form.dataset.url, {method: "POST", body: new URLSearchParams({question: question})});
+        var reader = res.body.getReader(), dec = new TextDecoder();
+        a.classList.remove("text-muted");
+        while (true) {
+          var r = await reader.read();
+          if (r.done) break;
+          text += dec.decode(r.value, {stream: true});
+          a.innerHTML = md(text);
+          log.scrollTop = log.scrollHeight;
+        }
+      } catch (err) {
+        a.textContent = "The assistant could not be reached. Try again.";
+      }
+      form.querySelector("button").disabled = false;
+      input.focus();
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (input.value.trim()) ask(input.value.trim());
+    });
+    document.querySelectorAll("[data-question]").forEach(function (b) {
+      b.addEventListener("click", function () { ask(b.dataset.question); });
+    });
+    log.scrollTop = log.scrollHeight;
+  })();
+</script>
 {% endblock %}

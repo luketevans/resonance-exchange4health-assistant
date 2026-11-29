@@ -7,19 +7,22 @@ Run from the repo root:
 
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 import pandas as pd
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from src.actions import ACTIONS, D99_BASE_RATE, DENIAL_CODES
+from src.llm import SUGGESTED_QUESTIONS, ClaimChat, claim_context
 from src.payers import PAYERS
 from src.store import STATUSES, Store
 from src.web.service import SORTS, TABS, ClaimsService
@@ -27,8 +30,15 @@ from src.web.service import SORTS, TABS, ClaimsService
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent.parent
 
-# Demo persona. In production this comes from the logged-in account.
-USER_NAME = os.environ.get("E4H_USER_NAME", "Alex Morgan")
+# Demo team. In production these come from the agency's logins; here anyone can
+# switch between them so the activity log shows who did what.
+TEAM = [
+    {"name": "Alex Morgan", "role": "Billing specialist"},
+    {"name": "Priya Shah", "role": "Billing specialist"},
+    {"name": "Sam Lee", "role": "Billing specialist"},
+    {"name": "Jordan Reyes", "role": "Billing manager"},
+]
+TEAM_NAMES = [m["name"] for m in TEAM]
 STORE_PATH = Path(os.environ.get("E4H_STORE", REPO / "var" / "store.json"))
 
 app = FastAPI(title="Claims Assistant")
@@ -41,14 +51,39 @@ STATUS_COLOURS = {"approved": "emerald", "on_hold": "violet", "returned": "sky",
 
 templates.env.globals.update(
     ACTIONS=ACTIONS, KIND_COLOURS=KIND_COLOURS, STATUS_COLOURS=STATUS_COLOURS,
-    STATUSES=STATUSES, DENIAL_CODES=DENIAL_CODES, TABS=TABS, USER_NAME=USER_NAME,
+    STATUSES=STATUSES, DENIAL_CODES=DENIAL_CODES, TABS=TABS, TEAM=TEAM,
     D99_BASE_RATE=D99_BASE_RATE, PAYERS=PAYERS, SORTS=SORTS,
 )
 templates.env.filters["money"] = lambda v: f"${v:,.2f}"
 templates.env.filters["d"] = lambda v, fmt="%d %b %Y": (v.strftime(fmt) if pd.notna(v) else "")
 templates.env.filters["blank"] = lambda v: "" if v is None or (not isinstance(v, str) and pd.isna(v)) else v
 
+
+def simple_markdown(text: str) -> str:
+    """Escape, then render **bold** and "- " bullet lists (all the assistant is allowed to use)."""
+    out, in_list = [], False
+    for line in html.escape(text).split("\n"):
+        line = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", line)
+        if line.lstrip().startswith(("- ", "* ")):
+            if not in_list:
+                out.append('<ul class="list-disc pl-5 space-y-0.5">')
+                in_list = True
+            out.append(f"<li>{line.lstrip()[2:]}</li>")
+            continue
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+        out.append(f"<p>{line}</p>" if line.strip() else "")
+    if in_list:
+        out.append("</ul>")
+    return "".join(out)
+
+
+templates.env.filters["md"] = simple_markdown
+
 _service: ClaimsService | None = None
+chat = ClaimChat()
+chat_history: dict[tuple[str, str], list[dict]] = {}  # (user, claim_id) -> turns, kept in memory
 
 
 def service() -> ClaimsService:
@@ -68,6 +103,11 @@ def sort_of(request: Request) -> tuple[str, bool]:
     return (sort if sort in SORTS else ""), d == "desc"
 
 
+def current_user(request: Request) -> str:
+    name = request.cookies.get("user", "")
+    return name if name in TEAM_NAMES else TEAM_NAMES[0]
+
+
 def initials(name: str) -> str:
     return "".join(p[0] for p in name.split()[:2]).upper()
 
@@ -80,7 +120,9 @@ def greeting() -> str:
 def render(request: Request, template: str, **ctx) -> HTMLResponse:
     svc = service()
     agency = agency_of(request)
-    base = {"agency": agency, "agencies": svc.agencies(), "initials": initials(USER_NAME),
+    user = current_user(request)
+    base = {"agency": agency, "agencies": svc.agencies(), "user": user, "initials": initials(user),
+            "user_role": next(m["role"] for m in TEAM if m["name"] == user),
             "path": request.url.path, "full_path": str(request.url.path) + (
                 f"?{request.url.query}" if request.url.query else "")}
     return templates.TemplateResponse(request, template, {**base, **ctx})
@@ -133,8 +175,16 @@ def claims(request: Request, tab: str = "attention", kind: str = "all", q: str =
 
 @app.post("/claims/approve-ready")
 def approve_ready(request: Request):
-    n = service().approve_ready(agency_of(request), USER_NAME)
+    n = service().approve_ready(agency_of(request), current_user(request))
     return go(request, "/claims?" + urlencode({"tab": "done", "msg": f"{n} claims approved for submission."}))
+
+
+@app.get("/set-user")
+def set_user(name: str = "", next: str = "/claims"):
+    resp = RedirectResponse(next if next.startswith("/") else "/claims", status_code=303)
+    if name in TEAM_NAMES:
+        resp.set_cookie("user", name, samesite="lax")
+    return resp
 
 
 @app.get("/set-agency")
@@ -157,7 +207,9 @@ def claim(request: Request, cid: str, msg: str = ""):
     last = request.cookies.get("last_list", "")
     same_tab = parse_qs(last).get("tab", ["attention"])[0] == view["row"]["bucket"]
     back = f"/claims?{last}" if last and same_tab else f"/claims?tab={view['row']['bucket']}"
-    return render(request, "claim.html", v=view, msg=msg, form=None, preview=None, back=back)
+    return render(request, "claim.html", v=view, msg=msg, form=None, preview=None, back=back,
+                  chat_turns=chat_history.get((current_user(request), cid), []),
+                  chat_ready=chat.available(), suggested_questions=SUGGESTED_QUESTIONS)
 
 
 @app.get("/claims/{cid}/edit", response_class=HTMLResponse)
@@ -179,7 +231,7 @@ def edit_form(request: Request, cid: str, units: str = "", modifier: str = "", a
 def save(request: Request, cid: str, units: str = Form(""), modifier: str = Form(""),
          auth_id: str = Form(""), submitted_date: str = Form("")):
     svc = service()
-    changed = svc.save_edit(cid, parse_changes(units, modifier, auth_id, submitted_date), USER_NAME)
+    changed = svc.save_edit(cid, parse_changes(units, modifier, auth_id, submitted_date), current_user(request))
     v = svc.verdicts[cid]
     if not changed:
         msg = "No changes to save."
@@ -192,7 +244,7 @@ def save(request: Request, cid: str, units: str = Form(""), modifier: str = Form
 
 @app.post("/claims/{cid}/revert")
 def revert(request: Request, cid: str):
-    service().revert(cid, USER_NAME)
+    service().revert(cid, current_user(request))
     return go(request, f"/claims/{cid}?" + urlencode({"msg": "Reverted to the original claim."}))
 
 
@@ -204,7 +256,7 @@ def decide(request: Request, cid: str, status: str = Form(...), note: str = Form
         return go(request, f"/claims/{cid}?" + urlencode(
             {"msg": "Add a note explaining why this claim should be approved despite the predicted denial."}))
     old_queue = svc.queue(agency, *sort_of(request))
-    svc.decide(cid, status, USER_NAME, note.strip())
+    svc.decide(cid, status, current_user(request), note.strip())
     msg = f"{cid}: {STATUSES[status].lower()}."
     nxt = svc.next_after(cid, agency, old_queue)
     if nxt:
@@ -214,17 +266,47 @@ def decide(request: Request, cid: str, status: str = Form(...), note: str = Form
 
 @app.post("/claims/{cid}/reopen")
 def reopen(request: Request, cid: str):
-    service().store.reopen(cid, USER_NAME)
+    service().store.reopen(cid, current_user(request))
     return go(request, f"/claims/{cid}?" + urlencode({"msg": "Reopened."}))
+
+
+@app.post("/claims/{cid}/chat")
+def ask(request: Request, cid: str, question: str = Form(...)):
+    """Stream the assistant's answer as plain text; the page renders it as it arrives."""
+    svc = service()
+    question = question.strip()[:1000]
+    key = (current_user(request), cid)
+    history = chat_history.setdefault(key, [])
+    context = claim_context(svc.claim_view(cid, agency_of(request)))
+
+    def stream():
+        parts = []
+        for chunk in chat.ask(context, list(history), question):
+            parts.append(chunk)
+            yield chunk
+        history.extend([{"role": "user", "content": question},
+                        {"role": "assistant", "content": "".join(parts)}])
+
+    return StreamingResponse(stream(), media_type="text/plain; charset=utf-8",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.post("/claims/{cid}/chat/clear")
+def clear_chat(request: Request, cid: str):
+    chat_history.pop((current_user(request), cid), None)
+    return go(request, f"/claims/{cid}")
 
 
 # --------------------------------------------------------------------------- #
 # Activity and About
 # --------------------------------------------------------------------------- #
 @app.get("/activity", response_class=HTMLResponse)
-def activity(request: Request):
+def activity(request: Request, person: str = ""):
     events = list(reversed(service().store.events))
-    return render(request, "activity.html", events=events)
+    counts = {name: sum(e["user"] == name for e in events) for name in TEAM_NAMES}
+    if person in TEAM_NAMES:
+        events = [e for e in events if e["user"] == person]
+    return render(request, "activity.html", events=events, person=person, person_counts=counts)
 
 
 @app.post("/reset")
