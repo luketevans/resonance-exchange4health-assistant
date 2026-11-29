@@ -15,6 +15,7 @@ import pandas as pd
 from src.actions import (ACTIONS, D99_BASE_RATE, DENIAL_CODES, SERVICE_NAMES, SuggestedFix,
                          action_for, suggest_fix)
 from src.backtest import run_backtest, summarise
+from src import holdout
 from src.data import load_all
 from src.payers import PAYERS
 from src.predict import Verdict, recheck, replay
@@ -41,6 +42,7 @@ class ClaimsService:
         self.ctx = Context(self.raw)  # auths + EVV lookups; ledger swapped per check
         history_v, original_v = replay(self.raw)
         self.summary = summarise(run_backtest(self.raw, history_v))
+        self.holdout = holdout.run(self.raw)
         self.originally_flagged = {v.claim_id for v in original_v if v.status == "denied"}
         self.original = self.raw.to_check.set_index("claim_id", drop=False)
         self.refresh()

@@ -321,4 +321,4 @@ def reset(request: Request):
 def about(request: Request):
     svc = service()
     per_code = svc.summary["per_code"].to_dict("records")
-    return render(request, "about.html", s=svc.summary, per_code=per_code)
+    return render(request, "about.html", s=svc.summary, per_code=per_code, h=svc.holdout)

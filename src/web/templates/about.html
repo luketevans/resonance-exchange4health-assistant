@@ -44,6 +44,28 @@
       <div class="bg-surface px-4 py-4"><dt class="text-sm text-muted">{{ label }}</dt><dd class="mt-1 text-2xl font-semibold tracking-tight">{{ value }}</dd></div>
     {% endfor %}
   </dl>
+
+  <h3 class="mt-8 font-medium">Checked on months it never learned from</h3>
+  <p class="mt-2 text-muted leading-relaxed">
+    Two things were learned from past claims rather than read from a payer document: which denial a payer reports
+    when a claim breaks several rules, and when Summit's whole-hours term started. To check this is not just fitting
+    the history, both were learned again from June to August claims only ({{ "{:,}".format(h.learn_claims) }})
+    and tested on the {{ "{:,}".format(h.test_claims) }} September to November claims.
+  </p>
+  <dl class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-px rounded-xl overflow-hidden border border-line bg-line">
+    {% for label, value in [
+        ("Paid or denied correct, unseen months", "%.1f%%" % (h.test_with_learned.status_accuracy * 100)),
+        ("Exact denial reason, unseen months", "%.1f%%" % (h.test_with_learned.exact_match * 100)),
+        ("If every claim were assumed paid", "%.1f%%" % (h.test_with_learned.always_paid_baseline * 100))] %}
+      <div class="bg-surface px-4 py-4"><dt class="text-sm text-muted">{{ label }}</dt><dd class="mt-1 text-2xl font-semibold tracking-tight">{{ value }}</dd></div>
+    {% endfor %}
+  </dl>
+  <p class="mt-3 text-sm text-muted leading-relaxed">
+    The same as on the months it learned from. Excluding the random manual-review referrals (D99), the exact reason is
+    right for {{ "%.1f" % (h.test_with_learned.exact_match_excl_d99 * 100) }}% of unseen claims. The learned Summit start
+    falls between the last part-hour claim paid ({{ h.summit_last_paid | d("%d %b") }}) and the first denied
+    ({{ h.summit_first_denied | d("%d %b") }}); the rules use 1 July.
+  </p>
 </div>
 
 <div class="max-w-5xl mt-8 rounded-xl border border-line bg-surface overflow-hidden">
