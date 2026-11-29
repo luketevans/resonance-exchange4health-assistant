@@ -75,7 +75,7 @@
       </a>
 
       <nav class="flex items-center gap-1 text-sm">
-        {% set nav = [("/claims", "Claims"), ("/activity", "Activity"), ("/about", "About")] %}
+        {% set nav = [("/claims", "Claims"), ("/updates", "Payer updates"), ("/activity", "Activity"), ("/about", "About")] %}
         {% for href, label in nav %}
           {% set on = path.startswith(href) %}
           <a href="{{ href }}"

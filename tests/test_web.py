@@ -163,3 +163,17 @@ def test_daily_max_wording_without_prior_units(svc):
                 assert "With 0 units" not in f.message and "alone" in f.message
                 return
     pytest.skip("no D06 claim with zero prior units")
+
+
+def test_rule_changes_restore_rules_and_list_direct_effects(client, svc):
+    from src.payers import PAYERS, RULE_CHANGES, rules_without
+    harbor = PAYERS["PY02"]
+    with rules_without(next(c for c in RULE_CHANGES if c.id == "harbor-weekend-u3")):
+        assert PAYERS["PY02"].weekend_u3_from is None
+    assert PAYERS["PY02"] is harbor
+    impact = {i["change"].id: i for i in svc.rule_change_impact()}
+    summit = impact["summit-whole-hours"]
+    assert summit["at_risk"] and summit["past_denied"] > 0
+    assert all("D10" in {f.code for f in svc.verdicts[r["claim_id"]].findings} for r in summit["at_risk"])
+    assert impact["northwind-filing-45"]["cleared"]  # the extension rescues some late claims
+    assert client.get("/updates").status_code == 200

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tone_of %}
+{% block title %}Payer updates{% endblock %}
+{% block content %}
+<h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">Payer updates</h1>
+<p class="mt-2 text-muted max-w-2xl">
+  Payers change their rules during the year through bulletins and contract amendments. Each change is built into the
+  checks from the date it takes effect. This is what each one means for claims not yet submitted.
+</p>
+
+<div class="mt-8 space-y-6">
+  {% for i in impacts %}
+    {% set ch = i.change %}
+    <section class="rounded-xl border border-line bg-surface" aria-labelledby="ch-{{ ch.id }}">
+      <div class="px-6 pt-5 pb-4 border-b border-line">
+        <p class="text-sm text-muted">{{ i.payer }}, {{ ch.document }}</p>
+        <h2 id="ch-{{ ch.id }}" class="mt-1 text-lg font-semibold tracking-tight">{{ ch.title }}</h2>
+        <p class="mt-1 text-sm">From dates of service on {{ ch.effective.strftime("%d %B %Y").lstrip("0") }}{% if ch.inferred %}<span class="text-muted"> (date inferred from past denials; confirm with the payer)</span>{% endif %}</p>
+        <dl class="mt-4 grid sm:grid-cols-2 gap-4 text-sm">
+          <div><dt class="text-muted">Before</dt><dd class="mt-0.5">{{ ch.before }}</dd></div>
+          <div><dt class="text-muted">Now</dt><dd class="mt-0.5">{{ ch.after }}</dd></div>
+        </dl>
+      </div>
+
+      <div class="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-line">
+        <div class="px-6 py-4">
+          <p class="text-2xl font-semibold tracking-tight {{ 'text-fix' if i.at_risk }}">{{ i.at_risk | length }}</p>
+          <p class="text-sm text-muted">unsent claims at risk because of this change</p>
+        </div>
+        <div class="px-6 py-4">
+          <p class="text-2xl font-semibold tracking-tight {{ 'text-ready' if i.cleared }}">{{ i.cleared | length }}</p>
+          <p class="text-sm text-muted">unsent claims that pass only because of this change</p>
+        </div>
+        <div class="px-6 py-4">
+          {% if i.past_paid > i.past_denied %}
+            <p class="text-2xl font-semibold tracking-tight">{{ i.past_paid }}</p>
+            <p class="text-sm text-muted">past claims paid that the old rule would have denied</p>
+          {% else %}
+            <p class="text-2xl font-semibold tracking-tight">{{ i.past_denied }}</p>
+            <p class="text-sm text-muted">past claims the payer already denied under it</p>
+          {% endif %}
+        </div>
+      </div>
+
+      {% for label, rows in [("At risk", i.at_risk), ("Pass because of this change", i.cleared)] if rows %}
+        <details class="group border-t border-line">
+          <summary class="cursor-pointer list-none px-6 py-3 flex items-center justify-between text-sm hover:bg-raised">
+            <span>{{ label }}: {{ rows | length }} claim{{ 's' if rows | length != 1 }}</span>
+            <svg class="text-muted group-open:rotate-180 transition-transform" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="pb-2">
+            {% for r in rows %}
+              {% set tone = tone_of(r.kind) %}
+              <a href="/claims/{{ r.claim_id }}" class="relative grid grid-cols-[7rem_1fr_7rem_5rem_1.5fr] gap-4 items-center px-6 py-2.5 text-sm hover:bg-raised">
+                <span class="absolute left-0 top-1 bottom-1 w-[3px] bg-{{ tone }} opacity-70"></span>
+                <span class="font-medium">{{ r.claim_id }}</span>
+                <span>{{ r.service }}</span>
+                <span>{{ r.date_of_service | d("%a %d %b") }}</span>
+                <span class="text-right">{{ r.amount | money }}</span>
+                <span class="text-muted truncate">{{ r.issue or "No issues found" }}</span>
+              </a>
+            {% endfor %}
+          </div>
+        </details>
+      {% endfor %}
+    </section>
+  {% endfor %}
+</div>
+{% endblock %}

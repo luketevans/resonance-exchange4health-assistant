@@ -17,7 +17,7 @@ from src.actions import (ACTIONS, D99_BASE_RATE, DENIAL_CODES, SERVICE_NAMES, Su
 from src.backtest import run_backtest, summarise
 from src import holdout
 from src.data import load_all
-from src.payers import PAYERS
+from src.payers import PAYERS, RULE_CHANGES, rules_without
 from src.predict import Verdict, recheck, replay
 from src.rules import Context
 from src.store import EDITABLE, STATUSES, Store, apply_edits
@@ -168,6 +168,44 @@ class ClaimsService:
         return len(ids)
 
     # ------------------------------------------------------------------ #
+    def rule_change_impact(self) -> list[dict]:
+        """For each bulletin or amendment: the claims it directly affects.
+
+        Every claim is re-checked with the payer's rules as they were before the
+        change. A claim counts when the change's own rule (e.g. D04 for a modifier
+        change) applies now but did not before ("at risk"), or applied before but no
+        longer does ("passes because of it"). Knock-on effects, such as a different
+        claim using up an authorization, are left out to keep the list meaningful.
+        """
+        ds = dataclasses.replace(self.raw, to_check=apply_edits(self.raw.to_check, self.store.edits))
+        history_now, _ = replay(ds)
+        codes_now = {v.claim_id: {f.code for f in v.findings} for v in history_now}
+        codes_now.update({cid: {f.code for f in v.findings} for cid, v in self.verdicts.items()})
+        actual = dict(zip(self.raw.history["claim_id"], self.raw.history["denial_code"].fillna("")))
+        out = []
+        for change in RULE_CHANGES:
+            with rules_without(change):
+                history_before, check_before = replay(ds)
+            code = change.code
+            at_risk, cleared = [], []
+            for v in check_before:
+                before, now = code in {f.code for f in v.findings}, code in codes_now[v.claim_id]
+                if now and not before:
+                    at_risk.append(self.row(v.claim_id))
+                elif before and not now:
+                    cleared.append(self.row(v.claim_id))
+            past_denied = past_paid = 0
+            for v in history_before:
+                before, now = code in {f.code for f in v.findings}, code in codes_now[v.claim_id]
+                if now and not before and actual[v.claim_id] == code:
+                    past_denied += 1  # the payer really denied it under the new rule
+                elif before and not now and actual[v.claim_id] == "":
+                    past_paid += 1    # paid, but would have been denied under the old rule
+            out.append({"change": change, "payer": PAYERS[change.payer_id].name,
+                        "at_risk": at_risk, "cleared": cleared,
+                        "past_denied": past_denied, "past_paid": past_paid})
+        return out
+
     def evidence(self, cid: str) -> dict:
         c = self.claims.loc[cid]
         payer = PAYERS[c["payer"]]

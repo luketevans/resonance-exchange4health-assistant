@@ -309,6 +309,11 @@ def activity(request: Request, person: str = ""):
     return render(request, "activity.html", events=events, person=person, person_counts=counts)
 
 
+@app.get("/updates", response_class=HTMLResponse)
+def updates(request: Request):
+    return render(request, "updates.html", impacts=service().rule_change_impact())
+
+
 @app.post("/reset")
 def reset(request: Request):
     svc = service()
