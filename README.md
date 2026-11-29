@@ -101,19 +101,7 @@ Run these the same way, from the repository folder:
 
 ## How it works
 
-```
-data/*.csv, payer manuals ──> data.py      clean formats, join claims to EVV visits and authorizations
-                              payers.py    each payer's rules as config, with effective dates and sources
-                              rules.py     one check per denial code (D01-D10), each with reason, fix, evidence
-                              predict.py   replay all claims in submission order; pick the code the payer reports
-                                  │
-              ┌───────────────────┼───────────────────────┐
-         backtest.py         web/service.py             llm.py
-         holdout.py          claims, edits, decisions    Claude Haiku 5.5: explains a claim,
-         (accuracy)          (store.py: audit log)       grounded in the findings and documents
-                                  │
-                             web/app.py + templates (FastAPI, HTMX, Tailwind)
-```
+![System design](docs/design.svg)
 
 **Rules decide, AI explains.** Paid-or-denied is decided by deterministic, tested rules, never by a language model.
 That makes each prediction explainable, repeatable and traceable to a line in a payer document. The language model
@@ -198,6 +186,6 @@ src/            data.py, payers.py, rules.py, predict.py, backtest.py, holdout.p
                 chat_eval.py, web/ (app.py, service.py, templates/, static/)
 tests/          pytest suite
 data/           synthetic data pack (unchanged)
-docs/           chat_eval.md
+docs/           design.svg (system design), chat_eval.md
 predictions.csv predictions for claims_to_check.csv
 ```

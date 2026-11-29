@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1010" width="1400" height="1010" font-family="'Public Sans', 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Exchange4Health Claims Assistant: system design</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2F7F73"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6E55C2"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#B7791F"/>
+    </marker>
+    <style>
+      .t  { font-size: 15px; font-weight: 700; fill: #17202B; }
+      .s  { font-size: 11.5px; fill: #5E6B7B; }
+      .b  { font-size: 12.5px; fill: #17202B; }
+      .h  { font-size: 12.5px; font-weight: 700; fill: #1F5A51; }
+      .m  { font-size: 12px; fill: #5E6B7B; }
+      .band { font-size: 13px; font-weight: 700; fill: #5E6B7B; }
+      .data   { fill: #F1F5F9; stroke: #64748B; stroke-width: 1.2; }
+      .rules  { fill: #E6F2EF; stroke: #2F7F73; stroke-width: 1.6; }
+      .ai     { fill: #EFEBFA; stroke: #6E55C2; stroke-width: 1.6; }
+      .people { fill: #FBF3E4; stroke: #B7791F; stroke-width: 1.6; }
+      .app    { fill: #FFFFFF; stroke: #94A3B8; stroke-width: 1.2; }
+      .next   { fill: #FFFFFF; stroke: #94A3B8; stroke-width: 1.2; stroke-dasharray: 6 4; }
+      .line   { stroke: #64748B; stroke-width: 1.4; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="1010" fill="#FFFFFF"/>
+
+  <!-- Title and legend -->
+  <text x="40" y="50" font-size="26" font-weight="700" fill="#17202B">Exchange4Health Claims Assistant</text>
+  <text x="40" y="78" font-size="15" fill="#5E6B7B">Rules decide whether a claim will be paid. AI explains. A person approves every claim.</text>
+
+  <g transform="translate(905,36)">
+    <rect x="0" y="0" width="14" height="14" rx="3" class="rules"/><text x="20" y="12" class="b">Rules (deterministic)</text>
+    <rect x="160" y="0" width="14" height="14" rx="3" class="ai"/><text x="180" y="12" class="b">AI (Claude)</text>
+    <rect x="270" y="0" width="14" height="14" rx="3" class="people"/><text x="290" y="12" class="b">People</text>
+    <rect x="355" y="0" width="14" height="14" rx="3" class="data"/><text x="375" y="12" class="b">Data</text>
+  </g>
+
+  <!-- ===================== Prediction pipeline ===================== -->
+  <text x="40" y="118" class="band">Prediction pipeline: every claim, no AI involved</text>
+
+  <!-- Inputs -->
+  <rect x="40" y="135" width="210" height="56" rx="8" class="data"/>
+  <text x="54" y="158" class="t">Claims export</text><text x="54" y="177" class="s">3,830 past, 546 unsent</text>
+  <rect x="40" y="201" width="210" height="56" rx="8" class="data"/>
+  <text x="54" y="224" class="t">EVV visits</text><text x="54" y="243" class="s">5,076 clock-ins and outs</text>
+  <rect x="40" y="267" width="210" height="56" rx="8" class="data"/>
+  <text x="54" y="290" class="t">Authorizations</text><text x="54" y="309" class="s">780 approved blocks of units</text>
+  <rect x="40" y="333" width="210" height="56" rx="8" class="data"/>
+  <text x="54" y="356" class="t">Payer manuals, bulletins</text><text x="54" y="375" class="s">Northwind, Harbor, Summit</text>
+
+  <!-- Clean and join -->
+  <rect x="300" y="135" width="220" height="188" rx="8" class="rules"/>
+  <text x="314" y="160" class="t">Clean and join</text><text x="314" y="178" class="s">data.py</text>
+  <text x="314" y="204" class="b">Mixed date formats and</text>
+  <text x="314" y="221" class="b">nine payer spellings</text>
+  <text x="314" y="245" class="b">Drop 32 duplicated rows</text>
+  <text x="314" y="269" class="b">Sum same-day visits</text>
+  <text x="314" y="293" class="b">Join claims to visits</text>
+  <text x="314" y="310" class="b">and authorizations</text>
+  <path class="line" d="M250 163 H298" marker-end="url(#arrow)"/>
+  <path class="line" d="M250 229 H298" marker-end="url(#arrow)"/>
+  <path class="line" d="M250 295 H298" marker-end="url(#arrow)"/>
+
+  <!-- Payer rules config -->
+  <rect x="300" y="343" width="220" height="162" rx="8" class="rules"/>
+  <text x="314" y="368" class="t">Payer rules as config</text><text x="314" y="386" class="s">payers.py</text>
+  <text x="314" y="412" class="b">Filing limits, rounding,</text>
+  <text x="314" y="429" class="b">modifiers, daily maximum</text>
+  <text x="314" y="453" class="b">Effective date and source</text>
+  <text x="314" y="470" class="b">document for every rule</text>
+  <text x="314" y="494" class="b">Inferred rules flagged</text>
+  <path class="line" d="M250 361 H298" marker-end="url(#arrow)"/>
+  <text x="300" y="526" class="m">Written from the documents by a</text>
+  <text x="300" y="542" class="m">person working with Claude Code</text>
+
+  <!-- Rules engine -->
+  <rect x="570" y="135" width="300" height="370" rx="8" class="rules"/>
+  <text x="586" y="160" class="t">Rules engine</text><text x="586" y="178" class="s">rules.py, predict.py</text>
+  <text x="586" y="210" class="h">One check per denial code</text>
+  <text x="586" y="229" class="b">D01 to D10, each giving a reason,</text>
+  <text x="586" y="246" class="b">a fix and the evidence</text>
+  <line x1="586" y1="268" x2="854" y2="268" stroke="#2F7F73" stroke-opacity="0.3"/>
+  <text x="586" y="294" class="h">Replay in submission order</text>
+  <text x="586" y="313" class="b">Past and unsent claims share one</text>
+  <text x="586" y="330" class="b">timeline: paid claims use up the</text>
+  <text x="586" y="347" class="b">authorization and daily maximum</text>
+  <text x="586" y="364" class="b">left for the claims after them</text>
+  <line x1="586" y1="386" x2="854" y2="386" stroke="#2F7F73" stroke-opacity="0.3"/>
+  <text x="586" y="412" class="h">One denial code per claim</text>
+  <text x="586" y="431" class="b">When several rules break, each</text>
+  <text x="586" y="448" class="b">payer reports one; the order each</text>
+  <text x="586" y="465" class="b">payer uses is learned from past</text>
+  <text x="586" y="482" class="b">claims</text>
+  <path class="line" d="M520 229 H568" marker-end="url(#arrow)"/>
+  <path class="line" d="M520 424 H568" marker-end="url(#arrow)"/>
+
+  <!-- Verdict -->
+  <rect x="920" y="135" width="220" height="188" rx="8" class="rules"/>
+  <text x="934" y="160" class="t">Verdict for every claim</text>
+  <text x="934" y="190" class="b">Paid or denied</text>
+  <text x="934" y="214" class="b">Denial code</text>
+  <text x="934" y="238" class="b">Plain-English reason</text>
+  <text x="934" y="262" class="b">Evidence and rule source</text>
+  <text x="934" y="286" class="b">Recommended fix</text>
+  <path class="line" d="M870 229 H918" marker-end="url(#arrow)"/>
+
+  <rect x="1180" y="135" width="180" height="72" rx="8" class="data"/>
+  <text x="1194" y="163" class="t">predictions.csv</text><text x="1194" y="184" class="s">546 claims, as requested</text>
+  <path class="line" d="M1140 171 H1178" marker-end="url(#arrow)"/>
+
+  <!-- Checking -->
+  <rect x="920" y="343" width="440" height="162" rx="8" class="app"/>
+  <text x="934" y="368" class="t">How we know it is right</text>
+  <text x="934" y="396" class="b">Backtest on 3,830 past claims: 98.4% paid or denied correct</text>
+  <text x="934" y="413" class="s">(71% if every claim were simply assumed to be paid)</text>
+  <text x="934" y="440" class="b">Held out: learned on Jun to Aug, tested on Sep to Nov: 98.4%</text>
+  <text x="934" y="467" class="b">71 automated tests</text>
+  <text x="934" y="489" class="b">Chat answers checked against known facts: 13 of 13</text>
+  <path class="line" d="M870 424 H918" marker-end="url(#arrow)"/>
+  <text x="876" y="416" class="s">past</text>
+
+  <!-- Engine to app -->
+  <path d="M640 505 V598" stroke="#2F7F73" stroke-width="1.8" fill="none" marker-end="url(#arrow-teal)"/>
+  <text x="632" y="560" class="m" text-anchor="end">Verdicts</text>
+  <path d="M700 600 V507" stroke="#2F7F73" stroke-width="1.8" fill="none" stroke-dasharray="5 4" marker-end="url(#arrow-teal)"/>
+  <text x="710" y="552" class="m">Every edit re-checked</text>
+  <text x="710" y="568" class="m">against the rules (0.2 s)</text>
+
+  <!-- ===================== Web app ===================== -->
+  <text x="40" y="560" class="band">Web app: where billing staff work</text>
+  <text x="40" y="577" class="s">FastAPI, HTMX</text>
+  <rect x="30" y="588" width="1340" height="292" rx="12" fill="#F8FAFC" stroke="#CBD5E1"/>
+
+  <!-- Billing staff -->
+  <rect x="48" y="640" width="128" height="70" rx="35" class="people"/>
+  <text x="112" y="670" class="t" text-anchor="middle">Billing staff</text>
+  <text x="112" y="689" class="s" text-anchor="middle">work the queue</text>
+  <path class="line" d="M176 675 H198" marker-end="url(#arrow)"/>
+
+  <!-- Claims list -->
+  <rect x="200" y="600" width="230" height="150" rx="8" class="app"/>
+  <text x="214" y="626" class="t">Claims list</text>
+  <text x="214" y="654" class="b">Likely to be denied: 169</text>
+  <text x="214" y="676" class="b">Ready to submit: 377</text>
+  <text x="214" y="698" class="b">Grouped by what is needed</text>
+  <text x="214" y="720" class="b">Clean claims approved in bulk</text>
+  <path class="line" d="M430 675 H468" marker-end="url(#arrow)"/>
+
+  <!-- Claim page -->
+  <rect x="470" y="600" width="270" height="150" rx="8" class="app"/>
+  <text x="484" y="626" class="t">Claim page</text>
+  <text x="484" y="654" class="b">Verdict, evidence, rule source</text>
+  <text x="484" y="676" class="b">One-click recommended fix</text>
+  <text x="484" y="698" class="b">Live re-check before saving</text>
+  <text x="484" y="720" class="b">Next claim in the queue</text>
+  <path class="line" d="M740 675 H778" marker-end="url(#arrow)"/>
+
+  <!-- Decision -->
+  <rect x="780" y="600" width="230" height="150" rx="8" class="people"/>
+  <text x="794" y="626" class="t">A person decides</text>
+  <text x="794" y="654" class="b">Approve, hold, return to</text>
+  <text x="794" y="671" class="b">preparer, or withdraw</text>
+  <text x="794" y="698" class="b">Approving a predicted</text>
+  <text x="794" y="715" class="b">denial needs a written note</text>
+  <path class="line" d="M1010 675 H1048" marker-end="url(#arrow)"/>
+
+  <!-- Audit -->
+  <rect x="1050" y="600" width="300" height="150" rx="8" class="app"/>
+  <text x="1064" y="626" class="t">Activity and audit log</text>
+  <text x="1064" y="654" class="b">Edits stored on top of the source</text>
+  <text x="1064" y="671" class="b">data, never written over it</text>
+  <text x="1064" y="698" class="b">Who, when, before and after</text>
+  <text x="1064" y="720" class="b">Filter by team member</text>
+
+  <!-- AI -->
+  <rect x="470" y="790" width="270" height="76" rx="8" class="ai"/>
+  <text x="484" y="815" class="t">Ask about this claim</text>
+  <text x="484" y="836" class="b">Claude Haiku 5.5 explains and</text>
+  <text x="484" y="853" class="b">drafts notes. It never decides.</text>
+  <path d="M605 752 V788" stroke="#6E55C2" stroke-width="1.6" fill="none" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
+  <text x="456" y="806" class="m" text-anchor="end">Given the claim's findings, the</text>
+  <text x="456" y="822" class="m" text-anchor="end">evidence and the payer documents.</text>
+  <text x="456" y="838" class="m" text-anchor="end">Low effort and cached answers:</text>
+  <text x="456" y="854" class="m" text-anchor="end">under a cent for 13 questions.</text>
+
+  <!-- Payer updates -->
+  <rect x="780" y="790" width="230" height="76" rx="8" class="app"/>
+  <text x="794" y="815" class="t">Payer updates</text>
+  <text x="794" y="836" class="b">Claims at risk or rescued</text>
+  <text x="794" y="853" class="b">by each rule change</text>
+
+  <!-- Preparer -->
+  <rect x="1050" y="790" width="300" height="76" rx="38" class="people"/>
+  <text x="1200" y="822" class="t" text-anchor="middle">Claim preparer</text>
+  <text x="1200" y="842" class="s" text-anchor="middle">corrects claims sent back</text>
+  <path d="M1010 730 H1030 V828 H1048" stroke="#B7791F" stroke-width="1.6" fill="none" marker-end="url(#arrow-amber)"/>
+
+  <!-- ===================== Next steps ===================== -->
+  <text x="40" y="912" class="band">Next steps</text>
+  <rect x="40" y="924" width="430" height="62" rx="8" class="next"/>
+  <text x="54" y="950" class="b">Run the same checks earlier: at scheduling and</text>
+  <text x="54" y="968" class="b">when visits are verified, before the claim exists</text>
+  <rect x="490" y="924" width="420" height="62" rx="8" class="next"/>
+  <text x="504" y="950" class="b">Manager view: assign the flagged queue by payer</text>
+  <text x="504" y="968" class="b">or agency, and track progress</text>
+  <rect x="930" y="924" width="430" height="62" rx="8" class="next"/>
+  <text x="944" y="950" class="b">Claude drafts rule changes from new bulletins;</text>
+  <text x="944" y="968" class="b">a person reviews them before they go live</text>
+</svg>
