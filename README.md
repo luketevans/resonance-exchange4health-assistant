@@ -28,33 +28,76 @@ Built for the Resonance case study on the synthetic data pack in `data/`.
 
 ## How to run
 
-Requires Python 3.12 or later (built on 3.14). From the repository root, in PowerShell:
+You need Python 3.12 or later (it was built on 3.14). Check with `python --version`.
+
+The commands below are for Windows PowerShell. On macOS or Linux, replace `.venv\Scripts\python.exe` with
+`.venv/bin/python`.
+
+### First time only: set up
+
+1. Open PowerShell **in the repository folder** (the one containing this README). In VS Code, *Terminal > New
+   Terminal* opens there automatically. Otherwise:
+
+   ```powershell
+   cd "path\to\resonance-exchange4health-assistant"
+   ```
+
+2. Create a private Python environment for the project, in a folder called `.venv`:
+
+   ```powershell
+   python -m venv .venv
+   ```
+
+3. Install the packages into it (takes a minute or two):
+
+   ```powershell
+   .venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+4. Optional, for the chat panel: create a file called `.env` in the repository folder containing your Claude API
+   key. The file is git-ignored, so the key is never committed. Do not put the key in `.env.example`, which is
+   committed.
+
+   ```
+   ANTHROPIC_API_KEY=your-key-here
+   ```
+
+   Everything except the chat works without a key.
+
+### Every time: start the app
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe -m uvicorn src.web.app:app --port 8000
 ```
 
-Open http://localhost:8000. On macOS or Linux use `.venv/bin/python` instead.
+Wait for `Uvicorn running on http://127.0.0.1:8000`, then open http://localhost:8000 in a browser. The first load
+takes a few seconds while every claim is checked. Leave the terminal open while you use the app; press **Ctrl+C**
+in it to stop the app.
 
-The chat panel needs a Claude API key. Create a file called `.env` in the repository root (it is git-ignored):
+The About page has a **Reset demo data** button that clears all edits, decisions and activity, so you can start
+a demo clean.
 
-```
-ANTHROPIC_API_KEY=your-key-here
-```
+### If it does not start
 
-Everything else works without a key. Other commands:
+| What you see | What to do |
+|---|---|
+| `error while attempting to bind on address ... only one usage of each socket address` | The app (or something else) is already running on port 8000. Find the terminal running it and press Ctrl+C, or close that terminal. Or start on another port with `--port 8001` and open http://localhost:8001. |
+| `No module named uvicorn` / `No module named src` | The command was run from the wrong folder, or step 3 was skipped. Run it from the repository folder and repeat step 3. |
+| `.venv\Scripts\python.exe is not recognized` | Step 2 was skipped, or you are not in the repository folder. |
+| `python` opens the Microsoft Store or is not found | Install Python from python.org and tick *Add python.exe to PATH*, then open a new terminal. |
+| The chat says the assistant is offline | Check `.env` is in the repository folder (next to this README) and contains `ANTHROPIC_API_KEY=...`, then ask again. |
+
+### Other commands
+
+Run these the same way, from the repository folder:
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q` | 71 tests: data cleaning, every rule, backtest thresholds, held-out check, web flows. No API calls. |
-| `python -m src.backtest` | Scores the rules against all 3,830 past claims. |
-| `python -m src.holdout` | Learns the inferred rules on June to August, scores on September to November. |
-| `python -m src.predict` | Rewrites `predictions.csv`. |
-| `python -m src.chat_eval` | Asks the chat 13 test questions and checks the answers (real API calls, under 1 cent). Report in `docs/chat_eval.md`. |
-
-The About page has a **Reset demo data** button that clears all edits, decisions and activity.
+| `.venv\Scripts\python.exe -m pytest -q` | 71 tests: data cleaning, every rule, backtest thresholds, held-out check, web flows. No API calls. |
+| `.venv\Scripts\python.exe -m src.backtest` | Scores the rules against all 3,830 past claims. |
+| `.venv\Scripts\python.exe -m src.holdout` | Learns the inferred rules on June to August, scores on September to November. |
+| `.venv\Scripts\python.exe -m src.predict` | Rewrites `predictions.csv`. |
+| `.venv\Scripts\python.exe -m src.chat_eval` | Asks the chat 13 test questions and checks the answers (real API calls, under 1 cent). Report in `docs/chat_eval.md`. |
 
 ## How it works
 
