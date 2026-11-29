@@ -8,17 +8,17 @@
 
 {# ---- navigation ---------------------------------------------------- #}
 <div class="flex items-center justify-between mb-6 text-sm">
-  <a href="/claims?tab={{ r.bucket }}" class="inline-flex items-center gap-1.5 text-muted hover:text-ink">
+  <a href="{{ back }}" data-nav="back" class="inline-flex items-center gap-1.5 text-muted hover:text-ink">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
     {{ TABS[r.bucket] }}
   </a>
   {% if v.queue_pos is not none %}
     <div class="flex items-center gap-3">
       <span class="text-muted">Claim {{ v.queue_pos + 1 }} of {{ v.queue_len }} needing attention</span>
-      <a {% if v.prev_id %}href="/claims/{{ v.prev_id }}"{% endif %} aria-label="Previous claim"
+      <a {% if v.prev_id %}href="/claims/{{ v.prev_id }}"{% endif %} data-nav="prev" aria-label="Previous claim (K)"
          class="p-1.5 rounded-md border border-line {{ 'hover:bg-raised' if v.prev_id else 'opacity-40 pointer-events-none' }}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></a>
-      <a {% if v.next_id %}href="/claims/{{ v.next_id }}"{% endif %} aria-label="Next claim"
+      <a {% if v.next_id %}href="/claims/{{ v.next_id }}"{% endif %} data-nav="next" aria-label="Next claim (J)"
          class="p-1.5 rounded-md border border-line {{ 'hover:bg-raised' if v.next_id else 'opacity-40 pointer-events-none' }}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></a>
     </div>

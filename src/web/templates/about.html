@@ -92,5 +92,10 @@
     Built for the Exchange4Health case study on synthetic data: 12 agencies, three payers, June to November 2026.
     The user name and agency switcher stand in for a real login.
   </p>
+  <form method="post" action="/reset" class="mt-6 flex flex-wrap items-center gap-4"
+        onsubmit="return confirm('Clear every edit, decision and activity entry and start again from the original claims?')">
+    <button class="rounded-md border border-line px-4 py-2 text-sm hover:bg-raised">Reset demo data</button>
+    <span class="text-sm text-muted">Clears all edits, decisions and activity. The original claims are untouched.</span>
+  </form>
 </div>
 {% endblock %}

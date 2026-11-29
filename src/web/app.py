@@ -11,7 +11,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import pandas as pd
 from fastapi import FastAPI, Form, Request
@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 from src.actions import ACTIONS, D99_BASE_RATE, DENIAL_CODES
 from src.payers import PAYERS
 from src.store import STATUSES, Store
-from src.web.service import TABS, ClaimsService
+from src.web.service import SORTS, TABS, ClaimsService
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent.parent
@@ -42,7 +42,7 @@ STATUS_COLOURS = {"approved": "emerald", "on_hold": "violet", "returned": "sky",
 templates.env.globals.update(
     ACTIONS=ACTIONS, KIND_COLOURS=KIND_COLOURS, STATUS_COLOURS=STATUS_COLOURS,
     STATUSES=STATUSES, DENIAL_CODES=DENIAL_CODES, TABS=TABS, USER_NAME=USER_NAME,
-    D99_BASE_RATE=D99_BASE_RATE, PAYERS=PAYERS,
+    D99_BASE_RATE=D99_BASE_RATE, PAYERS=PAYERS, SORTS=SORTS,
 )
 templates.env.filters["money"] = lambda v: f"${v:,.2f}"
 templates.env.filters["d"] = lambda v, fmt="%d %b %Y": (v.strftime(fmt) if pd.notna(v) else "")
@@ -60,6 +60,12 @@ def service() -> ClaimsService:
 
 def agency_of(request: Request) -> str | None:
     return request.cookies.get("agency") or None
+
+
+def sort_of(request: Request) -> tuple[str, bool]:
+    """The claims list's last sort, so previous/next on a claim follow it."""
+    sort, _, d = request.cookies.get("list_sort", "").partition(":")
+    return (sort if sort in SORTS else ""), d == "desc"
 
 
 def initials(name: str) -> str:
@@ -108,16 +114,21 @@ def home():
 
 @app.get("/claims", response_class=HTMLResponse)
 def claims(request: Request, tab: str = "attention", kind: str = "all", q: str = "", payer: str = "",
-           msg: str = ""):
+           sort: str = "", dir: str = "", msg: str = ""):
     svc = service()
     agency = agency_of(request)
     tab = tab if tab in TABS else "attention"
-    rows = svc.list_rows(tab, agency, kind, q, payer)
-    ctx = dict(tab=tab, kind=kind, q=q, payer=payer, rows=rows, counts=svc.counts(agency),
-               payers=[p.name for p in PAYERS.values()], msg=msg, greeting=greeting())
-    if request.headers.get("HX-Target") == "claim-list":
-        return render(request, "_claim_list.html", **ctx)
-    return render(request, "claims.html", **ctx)
+    sort = sort if sort in SORTS else ""
+    desc = dir == "desc"
+    rows = svc.list_rows(tab, agency, kind, q, payer, sort, desc)
+    ctx = dict(tab=tab, kind=kind, q=q, payer=payer, sort=sort, desc=desc, rows=rows,
+               counts=svc.counts(agency), payers=[p.name for p in PAYERS.values()],
+               msg=msg, greeting=greeting(), SORTS=SORTS)
+    template = "_claim_list.html" if request.headers.get("HX-Target") == "claim-list" else "claims.html"
+    resp = render(request, template, **ctx)
+    resp.set_cookie("list_sort", f"{sort}:{'desc' if desc else 'asc'}", samesite="lax")
+    resp.set_cookie("last_list", request.url.query, samesite="lax")
+    return resp
 
 
 @app.post("/claims/approve-ready")
@@ -141,8 +152,12 @@ def claim(request: Request, cid: str, msg: str = ""):
     svc = service()
     if cid not in svc.claims.index:
         return go(request, "/claims")
-    view = svc.claim_view(cid, agency_of(request))
-    return render(request, "claim.html", v=view, msg=msg, form=None, preview=None)
+    view = svc.claim_view(cid, agency_of(request), *sort_of(request))
+    # Back returns to the list exactly as it was left (tab, filters, sort).
+    last = request.cookies.get("last_list", "")
+    same_tab = parse_qs(last).get("tab", ["attention"])[0] == view["row"]["bucket"]
+    back = f"/claims?{last}" if last and same_tab else f"/claims?tab={view['row']['bucket']}"
+    return render(request, "claim.html", v=view, msg=msg, form=None, preview=None, back=back)
 
 
 @app.get("/claims/{cid}/edit", response_class=HTMLResponse)
@@ -188,7 +203,7 @@ def decide(request: Request, cid: str, status: str = Form(...), note: str = Form
     if status == "approved" and svc.verdicts[cid].status == "denied" and not note.strip():
         return go(request, f"/claims/{cid}?" + urlencode(
             {"msg": "Add a note explaining why this claim should be approved despite the predicted denial."}))
-    old_queue = svc.queue(agency)
+    old_queue = svc.queue(agency, *sort_of(request))
     svc.decide(cid, status, USER_NAME, note.strip())
     msg = f"{cid}: {STATUSES[status].lower()}."
     nxt = svc.next_after(cid, agency, old_queue)
@@ -210,6 +225,14 @@ def reopen(request: Request, cid: str):
 def activity(request: Request):
     events = list(reversed(service().store.events))
     return render(request, "activity.html", events=events)
+
+
+@app.post("/reset")
+def reset(request: Request):
+    svc = service()
+    svc.store.reset()
+    svc.refresh()
+    return go(request, "/claims?" + urlencode({"msg": "Demo data reset: all edits, decisions and history cleared."}))
 
 
 @app.get("/about", response_class=HTMLResponse)

@@ -23,6 +23,16 @@ from src.store import EDITABLE, STATUSES, Store, apply_edits
 
 TABS = {"attention": "Needs attention", "ready": "Ready to submit", "done": "Done"}
 
+# Sortable list columns -> (row key, default direction is descending?)
+SORTS = {
+    "claim": ("claim_id", False),
+    "payer": ("payer_name", False),
+    "service": ("service", False),
+    "date": ("date_of_service", False),
+    "units": ("units", True),
+    "amount": ("amount", True),
+}
+
 
 class ClaimsService:
     def __init__(self, store: Store) -> None:
@@ -102,7 +112,7 @@ class ClaimsService:
         }
 
     def list_rows(self, tab: str, agency: str | None, kind: str = "all", q: str = "",
-                  payer: str = "") -> list[dict]:
+                  payer: str = "", sort: str = "", desc: bool = False) -> list[dict]:
         rows = [self.row(i) for i in self._ids(agency) if self.bucket(i) == tab]
         if tab == "attention" and kind != "all":
             rows = [r for r in rows if r["kind"] == kind]
@@ -112,12 +122,16 @@ class ClaimsService:
             q = q.strip().upper()
             rows = [r for r in rows if q in r["claim_id"] or q in r["patient_id"]]
         order = {k: a.order for k, a in ACTIONS.items()}
+        # Default: most urgent kind first, then oldest date of service.
         rows.sort(key=lambda r: (order[r["kind"]], r["date_of_service"], r["claim_id"]))
+        if sort in SORTS:
+            key = SORTS[sort][0]
+            rows.sort(key=lambda r: r[key], reverse=desc)  # stable: ties keep urgency order
         return rows
 
-    def queue(self, agency: str | None) -> list[str]:
-        """Claims needing attention, in worklist order (for previous/next)."""
-        return [r["claim_id"] for r in self.list_rows("attention", agency)]
+    def queue(self, agency: str | None, sort: str = "", desc: bool = False) -> list[str]:
+        """Claims needing attention, in the list's current order (for previous/next)."""
+        return [r["claim_id"] for r in self.list_rows("attention", agency, sort=sort, desc=desc)]
 
     # ------------------------------------------------------------------ #
     def preview(self, cid: str, changes: dict) -> Verdict:
@@ -189,9 +203,9 @@ class ClaimsService:
                             "max": payer.daily_max_units}
         return out
 
-    def claim_view(self, cid: str, agency: str | None) -> dict:
+    def claim_view(self, cid: str, agency: str | None, sort: str = "", desc: bool = False) -> dict:
         c = self.claims.loc[cid]
-        queue = self.queue(agency)
+        queue = self.queue(agency, sort, desc)
         pos = queue.index(cid) if cid in queue else None
         return {
             "row": self.row(cid),
@@ -212,11 +226,11 @@ class ClaimsService:
         """The claim to open after deciding ``cid``: next in the old queue still open."""
         if cid not in old_queue:
             return None
-        current = set(self.queue(agency))
+        current = set(old_queue) & {r["claim_id"] for r in self.list_rows("attention", agency)}
         for other in old_queue[old_queue.index(cid) + 1:] + old_queue[:old_queue.index(cid)]:
             if other in current:
                 return other
         return None
 
 
-__all__ = ["ClaimsService", "TABS", "DENIAL_CODES", "D99_BASE_RATE", "EDITABLE", "STATUSES"]
+__all__ = ["ClaimsService", "TABS", "SORTS", "DENIAL_CODES", "D99_BASE_RATE", "EDITABLE", "STATUSES"]

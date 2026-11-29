@@ -61,10 +61,6 @@
   <header class="border-b border-line bg-surface/80 backdrop-blur sticky top-0 z-20">
     <div class="mx-auto max-w-7xl px-6 h-16 flex items-center gap-8">
       <a href="/claims" class="flex items-center gap-2.5 shrink-0">
-        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-          <rect width="26" height="26" rx="7" class="fill-accent"/>
-          <path d="M7 13.5l4 4 8-9" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
         <span class="font-semibold tracking-tight">Claims Assistant</span>
         <span class="hidden md:inline text-muted text-sm">Exchange4Health</span>
       </a>
@@ -111,6 +107,33 @@
   </main>
 
   <script>
+    // Keyboard: J/K or arrows move through claim rows, Enter opens.
+    // On a claim page: J/K or right/left go to the next/previous claim, Escape goes back.
+    // htmx re-runs this script after each boosted page change: register handlers once.
+    if (!window.__claimsKeys) { window.__claimsKeys = true;
+    function typing(e) {
+      var t = e.target;
+      return t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+    }
+    document.addEventListener("keydown", function (e) {
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      var rows = Array.prototype.slice.call(document.querySelectorAll("[data-row]"));
+      var down = e.key === "j" || e.key === "ArrowDown", up = e.key === "k" || e.key === "ArrowUp";
+      if (rows.length && (down || up)) {
+        var i = rows.indexOf(document.activeElement);
+        var next = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (down ? 1 : -1)));
+        rows[next].focus();
+        rows[next].scrollIntoView({block: "nearest"});
+        e.preventDefault();
+        return;
+      }
+      var nav = {j: "next", ArrowRight: "next", k: "prev", ArrowLeft: "prev", Escape: "back"}[e.key];
+      var link = nav && document.querySelector("[data-nav=" + nav + "][href]");
+      if (link) { link.click(); e.preventDefault(); }
+    });
+
+    }
+
     function toggleTheme() {
       var dark = !document.documentElement.classList.contains("dark");
       document.documentElement.classList.toggle("dark", dark);

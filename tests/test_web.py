@@ -118,3 +118,17 @@ def test_decision_moves_to_next_claim_in_queue(client, svc):
     cid, expected_next = queue[0], queue[1]
     r = client.post(f"/claims/{cid}/decide", data={"status": "on_hold", "note": ""}, follow_redirects=False)
     assert r.headers["location"].startswith(f"/claims/{expected_next}")
+
+
+def test_sort_by_billed_amount(client):
+    import src.web.app as web
+    r = client.get("/claims", params={"tab": "attention", "sort": "amount", "dir": "desc"})
+    assert r.status_code == 200
+    rows = web.service().list_rows("attention", None, sort="amount", desc=True)
+    amounts = [x["amount"] for x in rows]
+    assert amounts == sorted(amounts, reverse=True)
+
+
+def test_reset_clears_edits_and_history(client, svc):
+    client.post("/reset")
+    assert svc.store.edits == {} and svc.store.status == {} and svc.store.events == []

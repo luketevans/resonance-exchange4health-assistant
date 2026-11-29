@@ -106,6 +106,11 @@ class Store:
             self._log(claim_id, "reopen", user, "Reopened")
             self._save()
 
+    def reset(self) -> None:
+        """Clear all edits, decisions and history (demo reset)."""
+        self.edits, self.status, self.events = {}, {}, []
+        self._save()
+
     def status_of(self, claim_id: str) -> str | None:
         entry = self.status.get(claim_id)
         return entry["status"] if entry else None

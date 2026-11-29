@@ -1,9 +1,23 @@
 {% from "_macros.html" import tag, tone_of %}
+{% macro sort_header(key, label, right=False) %}
+  {% set on = sort == key %}
+  {% set next_desc = (not desc) if on else SORTS[key][1] %}
+  <a href="/claims?tab={{ tab }}&kind={{ kind }}&payer={{ payer | urlencode }}&q={{ q | urlencode }}&sort={{ key }}&dir={{ 'desc' if next_desc else 'asc' }}"
+     hx-target="#claim-list" hx-select="#claim-list" hx-swap="outerHTML" hx-push-url="true"
+     aria-label="Sort by {{ label | lower }}"
+     class="inline-flex items-center gap-1 hover:text-ink {{ 'text-ink' if on }}">
+    {{ label }}
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+         class="{{ '' if on else 'opacity-0 group-hover/h:opacity-40' }} {{ 'rotate-180' if on and not desc }}"><path d="M6 9l6 6 6-6"/></svg>
+  </a>
+{% endmacro %}
 <section id="claim-list">
   <form class="flex flex-wrap items-center gap-3 mb-4"
         hx-get="/claims" hx-target="#claim-list" hx-swap="outerHTML" hx-push-url="true"
         hx-trigger="input changed delay:250ms from:input[name=q], change from:select">
     <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="dir" value="{{ 'desc' if desc else 'asc' }}">
 
     {% if tab == "attention" %}
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by what is needed">
@@ -11,7 +25,7 @@
         {% for k, n in counts.kinds.items() %}{% set _ = chips.append((k, ACTIONS[k].label, n, tone_of(k))) %}{% endfor %}
         {% for k, label, n, tone in chips %}
           {% set on = kind == k %}
-          <a href="/claims?tab=attention&kind={{ k }}&payer={{ payer | urlencode }}&q={{ q | urlencode }}"
+          <a href="/claims?tab=attention&kind={{ k }}&payer={{ payer | urlencode }}&q={{ q | urlencode }}&sort={{ sort }}&dir={{ 'desc' if desc else 'asc' }}"
              hx-target="#claim-list" hx-select="#claim-list" hx-swap="outerHTML" hx-push-url="true"
                   class="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm border focus-visible:outline-2 focus-visible:outline-accent
                          {{ 'border-ink/30 bg-raised text-ink' if on else 'border-line text-muted hover:text-ink hover:bg-raised' }}">
@@ -45,16 +59,26 @@
     </div>
   {% endif %}
 
-  <div class="rounded-xl border border-line bg-surface overflow-hidden">
-    <div class="hidden md:grid grid-cols-[1fr_1.2fr_0.9fr_0.8fr_0.45fr_0.65fr_1.7fr_20px] gap-4 px-5 py-2.5 text-xs text-muted border-b border-line">
-      <span>Claim</span><span>Payer</span><span>Service</span><span>Date of service</span>
-      <span class="text-right">Units</span><span class="text-right">Billed</span>
-      <span>{{ "Status" if tab == "done" else "What's needed" if tab == "attention" else "Check" }}</span><span></span>
+  <div class="rounded-xl border border-line bg-surface overflow-clip">
+    {% set last_col = "Status" if tab == "done" else "What's needed" if tab == "attention" else "Check" %}
+    <div class="group/h hidden md:grid sticky top-16 z-10 bg-surface grid-cols-[1fr_1.2fr_0.9fr_0.8fr_0.45fr_0.65fr_1.7fr_20px] gap-4 px-5 py-2.5 text-xs text-muted border-b border-line">
+      {{ sort_header("claim", "Claim") }}{{ sort_header("payer", "Payer") }}{{ sort_header("service", "Service") }}
+      {{ sort_header("date", "Date of service") }}
+      <span class="text-right">{{ sort_header("units", "Units", True) }}</span>
+      <span class="text-right">{{ sort_header("amount", "Billed", True) }}</span>
+      <span>
+        {% if sort %}
+          {{ last_col }}.
+          <a href="/claims?tab={{ tab }}&kind={{ kind }}&payer={{ payer | urlencode }}&q={{ q | urlencode }}"
+             hx-target="#claim-list" hx-select="#claim-list" hx-swap="outerHTML" hx-push-url="true"
+             class="underline underline-offset-2 hover:text-ink">Back to most urgent first</a>
+        {% else %}{{ last_col }}{% endif %}
+      </span><span></span>
     </div>
     {% for r in rows %}
       {% set tone = tone_of(status=r.status) if r.status else tone_of(r.kind) %}
-      <a href="/claims/{{ r.claim_id }}"
-         class="group relative grid grid-cols-2 md:grid-cols-[1fr_1.2fr_0.9fr_0.8fr_0.45fr_0.65fr_1.7fr_20px] gap-x-4 gap-y-1 items-center px-5 py-3 border-b border-line last:border-b-0 hover:bg-raised focus-visible:bg-raised focus-visible:outline-none">
+      <a href="/claims/{{ r.claim_id }}" data-row
+         class="group relative grid grid-cols-2 md:grid-cols-[1fr_1.2fr_0.9fr_0.8fr_0.45fr_0.65fr_1.7fr_20px] gap-x-4 gap-y-1 items-center px-5 py-3 border-b border-line last:border-b-0 hover:bg-raised focus:bg-raised focus:outline-none focus:ring-1 focus:ring-inset focus:ring-accent/60">
         <span class="absolute left-0 top-0 bottom-0 w-[3px] bg-{{ tone }} opacity-70"></span>
         <span>
           <span class="font-medium">{{ r.claim_id }}</span>
@@ -93,5 +117,8 @@
       </div>
     {% endfor %}
   </div>
-  <p class="text-xs text-muted mt-3">{{ rows | length }} claim{{ 's' if rows | length != 1 }}</p>
+  <div class="flex justify-between text-xs text-muted mt-3">
+    <span>{{ rows | length }} claim{{ 's' if rows | length != 1 }}</span>
+    <span class="hidden md:inline">Press <kbd class="px-1 rounded border border-line">J</kbd> / <kbd class="px-1 rounded border border-line">K</kbd> or the arrow keys to move, <kbd class="px-1 rounded border border-line">Enter</kbd> to open</span>
+  </div>
 </section>
