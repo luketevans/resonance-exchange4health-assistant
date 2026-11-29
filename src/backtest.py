@@ -1,8 +1,9 @@
 """Score the rules engine against claims whose outcome we know.
 
-Each historical claim is judged in submission order. The ledger is advanced with
-the payer's *actual* outcome (not our prediction) so one early mistake does not
-cascade into later authorization or daily-maximum checks.
+Uses ``predict.replay``: history and to-check claims are judged on one
+submission timeline. Historical claims advance the ledger with the payer's
+*actual* outcome (so one early mistake cannot cascade); to-check claims, which
+also draw down authorizations, advance it with our prediction.
 """
 
 from __future__ import annotations
@@ -10,25 +11,24 @@ from __future__ import annotations
 import pandas as pd
 
 from .data import Dataset, load_all
-from .predict import in_submission_order, predict_claim
-from .rules import Context
+from .predict import replay
 
 
 def run_backtest(ds: Dataset) -> pd.DataFrame:
     """One row per historical claim: actual vs predicted status and code."""
-    ctx = Context(ds)
-    rows = []
-    for _, c in in_submission_order(ds.history).iterrows():
-        v = predict_claim(c, ctx)
-        paid = c["status"] == "paid"
-        ctx.ledger.record(c, paid=paid)
-        rows.append({
-            "claim_id": c["claim_id"], "payer": c["payer"], "agency_id": c["agency_id"],
-            "actual_status": c["status"], "actual_code": "" if paid else c["denial_code"],
-            "pred_status": v.status, "pred_code": v.denial_code or "",
-            "billed_amount": c["billed_amount"],
-        })
-    return pd.DataFrame(rows)
+    history_v, _ = replay(ds)
+    pred = pd.DataFrame(
+        [{"claim_id": v.claim_id, "pred_status": v.status, "pred_code": v.denial_code or ""}
+         for v in history_v]
+    )
+    h = ds.history
+    actual = pd.DataFrame({
+        "claim_id": h["claim_id"], "payer": h["payer"], "agency_id": h["agency_id"],
+        "actual_status": h["status"],
+        "actual_code": h["denial_code"].fillna(""),
+        "billed_amount": h["billed_amount"],
+    })
+    return actual.merge(pred, on="claim_id", validate="one_to_one")
 
 
 def summarise(bt: pd.DataFrame) -> dict:
@@ -44,9 +44,9 @@ def summarise(bt: pd.DataFrame) -> dict:
         "exact_match": float(((bt["actual_status"] == bt["pred_status"])
                               & (bt["actual_code"] == bt["pred_code"])).mean()),
     }
-    codes = sorted(set(bt["actual_code"]) | set(bt["pred_code"]) - {""})
+    codes = sorted((set(bt["actual_code"]) | set(bt["pred_code"])) - {""})
     per_code = []
-    for code in [c for c in codes if c]:
+    for code in codes:
         a, p = bt["actual_code"] == code, bt["pred_code"] == code
         hit = (a & p).sum()
         per_code.append({"code": code, "actual": int(a.sum()), "predicted": int(p.sum()),

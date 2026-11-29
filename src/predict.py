@@ -60,29 +60,38 @@ def in_submission_order(claims: pd.DataFrame) -> pd.DataFrame:
     return claims.sort_values(["submitted_date", "claim_id"]).reset_index(drop=True)
 
 
-def predict_all(ds: Dataset, claims: pd.DataFrame | None = None) -> list[Verdict]:
-    """Verdicts for claims not yet submitted, in submission order.
+def replay(ds: Dataset) -> tuple[list[Verdict], list[Verdict]]:
+    """Judge every claim, history and to-check, on one submission timeline.
 
-    History and to-check claims overlap in time (submission dates interleave),
-    so both are replayed on one timeline: adjudicated claims advance the ledger
-    with their real outcome, and claims being checked advance it with our
-    prediction. A claim is therefore judged only against what came before it.
+    The two files overlap in time (submission dates interleave), and claims in
+    either file draw down the same authorizations. So both are replayed in
+    submission order: an adjudicated claim advances the ledger with its *real*
+    outcome; a to-check claim advances it with our *prediction*. Each claim is
+    judged only against what was submitted before it.
+
+    Returns (history verdicts, to-check verdicts). History verdicts are what the
+    backtest scores.
     """
-    claims = ds.to_check if claims is None else claims
     timeline = pd.concat(
-        [ds.history.assign(_checking=False), claims.assign(_checking=True)],
+        [ds.history.assign(_checking=False), ds.to_check.assign(_checking=True)],
         ignore_index=True,
     )
     ctx = Context(ds)
-    verdicts = []
+    history_v, to_check_v = [], []
     for _, c in in_submission_order(timeline).iterrows():
+        v = predict_claim(c, ctx)
         if c["_checking"]:
-            v = predict_claim(c, ctx)
             ctx.ledger.record(c, paid=v.status == "paid")
-            verdicts.append(v)
+            to_check_v.append(v)
         else:
             ctx.ledger.record(c, paid=c["status"] == "paid")
-    return verdicts
+            history_v.append(v)
+    return history_v, to_check_v
+
+
+def predict_all(ds: Dataset) -> list[Verdict]:
+    """Verdicts for the claims not yet submitted, in submission order."""
+    return replay(ds)[1]
 
 
 def write_predictions(path: str = "predictions.csv") -> pd.DataFrame:

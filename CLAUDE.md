@@ -30,8 +30,9 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 - 1 unit = 15 minutes. `billed_amount` = units x rate per service code.
 - History export has 32 exact duplicate rows (dropped in `data.py`). Real duplicates (D05) are different claim_ids with same patient/service/date/payer; frequency code 7 = corrected claim (has `original_claim_id`), not a duplicate.
 - Rules are date-aware: Northwind filing 30 days, 45 days for DOS >= 2026-08-01 (bulletin); Summit 60 days; Harbor none. Harbor T1019 needs U2, but U3 on weekends from 2026-09-01. Harbor daily max 32 units across services. Northwind 8-minute rounding; Harbor/Summit whole 15-min units only.
-- Auth units draw down in submission order. Only `verified` EVV counts; same-day visits are summed; visit belongs to clock-in day.
-- D10/D99 remarks mention "contract amendment 3 / whole hours" (Summit, hourly billing) - payer-specific; D99 remarks are vague ("contact payer").
+- Auth units draw down in submission order, and history and to-check claims interleave in time and share authorizations: `predict.replay` runs both on one timeline (history = actual outcome, to-check = prediction). This is what makes D02 work. Only `verified` EVV counts; same-day visits are summed; visit belongs to clock-in day.
+- D10 = Summit "contract amendment 3": units must be multiples of 4 for DOS >= 2026-07-01 (inferred: last paid 30 Jun, first denied 1 Jul). D99 is random (~2%, no predictive feature found, rates are consistent): never predicted, shown as a baseline risk.
+- Precedence (one code per denial) is per payer, inferred from history pairwise evidence; unseen pairs follow the cross-payer pattern.
 - No "today": judge each claim on the dates it carries.
 - Payers: PY01 Northwind, PY02 Harbor, PY03 Summit. Manuals and bulletins are in `data/payers/`. Denial codes in `data/denial_codes.md`.
 
