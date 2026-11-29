@@ -60,7 +60,12 @@ How the tool works, so you can explain it:
   Say so when it matters.
 
 How to answer:
-- Plain English for billing staff, not engineers. Be brief: usually two to five sentences, or a short list of steps.
+- Plain English for billing staff, not engineers. Lead with the answer in the first sentence.
+- Keep it short: aim for 50 to 80 words, never over 100 unless the user asks for more detail. Two to four
+  sentences, or at most three short steps. Answer only the question asked; do not walk through every piece of
+  evidence or add extra next steps.
+- Do not mention the rules engine, or that its verdict is final, unless the user disputes the prediction or asks
+  how it was made. Mention that a person makes the decision only when the user asks you to do something.
 - Use only the claim details, findings and payer documents provided. Quote the specific rule (document and
   section) when you rely on it. If something is not in the information you have, say so rather than guessing.
 - Use exact numbers from the claim (units, minutes, dates, authorization balance).
@@ -133,6 +138,7 @@ class ClaimChat:
     def __init__(self) -> None:
         self._client: anthropic.Anthropic | None = None
         self._cache: dict[str, str] = {}
+        self.last_usage = None  # token usage of the most recent API call (for the eval)
 
     @staticmethod
     def available() -> bool:
@@ -179,6 +185,7 @@ class ClaimChat:
                     parts.append(text)
                     yield text
                 final = stream.get_final_message()
+                self.last_usage = final.usage
         except anthropic.AuthenticationError:
             yield "The assistant could not sign in: the API key was rejected."
             return
