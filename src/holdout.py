@@ -17,7 +17,6 @@ overfitting.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from functools import cmp_to_key
 
 import pandas as pd
 
@@ -56,12 +55,14 @@ def infer_precedence(rows: pd.DataFrame) -> dict[str, list[str]]:
                 for other in found - {actual}:
                     beats[(actual, other)] += 1
 
-        def compare(a, b, beats=beats):
-            if beats[(a, b)] != beats[(b, a)]:
-                return -1 if beats[(a, b)] > beats[(b, a)] else 1
-            return FALLBACK_ORDER.index(a) - FALLBACK_ORDER.index(b)
+        # Rank by head-to-head record: +1 for each code it beats more often than it
+        # loses to, -1 for the reverse. Deterministic, and robust to the odd
+        # inconsistent pair. Ties (incl. pairs never seen together) use the fallback.
+        def net_wins(a, beats=beats, codes=codes):
+            return sum((beats[(a, b)] > beats[(b, a)]) - (beats[(a, b)] < beats[(b, a)])
+                       for b in codes if b != a)
 
-        order[payer] = sorted(codes, key=cmp_to_key(compare))
+        order[payer] = sorted(codes, key=lambda a: (-net_wins(a), FALLBACK_ORDER.index(a)))
     return order
 
 
@@ -105,8 +106,6 @@ def run(ds: Dataset | None = None) -> dict:
         "learn_claims": len(learn),
         "test_claims": len(test),
         "learned_precedence": learned,
-        "precedence_matches_full": {p: learned[p] == [c for c in PRECEDENCE[p] if c in learned[p]]
-                                    for p in learned},
         "summit_last_paid": last_paid,
         "summit_first_denied": first_denied,
         "test_with_learned": score(test, learned),
@@ -119,8 +118,8 @@ if __name__ == "__main__":
     r = run()
     print(f"Learned from {r['learn_claims']} claims (DOS Jun-Aug); tested on {r['test_claims']} (DOS Sep-Nov)\n")
     for payer, order in r["learned_precedence"].items():
-        same = "same as" if r["precedence_matches_full"][payer] else "DIFFERENT from"
-        print(f"  {payer} order learned: {' > '.join(order)}  ({same} the full-history order)")
+        print(f"  {payer} order learned: {' > '.join(order)}")
+    print("  (codes that never occur together on one claim can sit in any order without effect)")
     print(f"\n  Summit whole-hours term: last part-hour claim paid {r['summit_last_paid']:%d %b}, "
           f"first denied {r['summit_first_denied']:%d %b}")
     for label, key in [("Learning set (Jun-Aug)", "learn_with_learned"),
@@ -129,3 +128,6 @@ if __name__ == "__main__":
         print(f"\n{label}: paid/denied {s['status_accuracy']:.1%}, exact code {s['exact_match']:.1%}, "
               f"exact code excluding D99 {s['exact_match_excl_d99']:.1%} "
               f"(always-paid baseline {s['always_paid_baseline']:.1%})")
+    full = r["test_with_full"]
+    print(f"\nHeld-out set scored with the order learned from all months instead: exact code "
+          f"{full['exact_match']:.1%} (excluding D99 {full['exact_match_excl_d99']:.1%})")
