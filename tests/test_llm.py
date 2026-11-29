@@ -43,7 +43,7 @@ class FakeStream:
         return False
 
     def get_final_message(self):
-        return type("M", (), {"stop_reason": "end_turn"})()
+        return type("M", (), {"stop_reason": "end_turn", "usage": None})()
 
 
 class FakeClient:

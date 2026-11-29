@@ -19,22 +19,20 @@ from .predict import Verdict
 class Action:
     key: str
     label: str
-    short: str
-    icon: str
     help: str
     order: int  # worklist sort order: most urgent first
 
 
 ACTIONS: dict[str, Action] = {
-    "fix": Action("fix", "Needs a fix", "Fix", "🔧",
+    "fix": Action("fix", "Needs a fix",
                   "Will be denied as it stands, but can be corrected before submission.", 0),
-    "deadline": Action("deadline", "Submit by deadline", "Submit sooner", "⏰",
+    "deadline": Action("deadline", "Submit by deadline",
                        "Planned submission is after the payer's filing limit. Submit by the deadline instead.", 1),
-    "hold": Action("hold", "Awaiting EVV", "Hold", "⏸",
+    "hold": Action("hold", "Awaiting EVV",
                    "No verified visit yet. Hold until it is verified, or ask the coordinator.", 2),
-    "duplicate": Action("duplicate", "Duplicate", "Duplicate", "🚫",
+    "duplicate": Action("duplicate", "Duplicate",
                         "Already submitted for this member, service and date. Withdraw it.", 3),
-    "ready": Action("ready", "Ready to submit", "Ready", "✅",
+    "ready": Action("ready", "Ready to submit",
                     "No rule problems found.", 4),
 }
 
@@ -68,37 +66,6 @@ D99_BASE_RATE = 0.019
 
 def action_for(v: Verdict) -> Action:
     return ACTIONS["ready" if v.denial_code is None else CODE_TO_ACTION[v.denial_code]]
-
-
-def build_worklist(claims: pd.DataFrame, verdicts: list[Verdict]) -> pd.DataFrame:
-    """One row per claim to check, with its action and headline issue."""
-    by_id = {v.claim_id: v for v in verdicts}
-    rows = []
-    for _, c in claims.iterrows():
-        v = by_id[c["claim_id"]]
-        a = action_for(v)
-        rows.append({
-            "claim_id": c["claim_id"],
-            "action": a.key,
-            "action_label": f"{a.icon} {a.label}",
-            "action_short": f"{a.icon} {a.short}",
-            "action_order": a.order,
-            "issue": v.primary.title if v.primary else "",
-            "issues": len(v.findings),
-            "fix": v.primary.fix if v.primary else "",
-            "agency_id": c["agency_id"],
-            "payer": c["payer"],
-            "payer_name": PAYERS[c["payer"]].name,
-            "patient_id": c["patient_id"],
-            "service": SERVICE_NAMES.get(c["service_code"], c["service_code"]),
-            "date_of_service": c["date_of_service"],
-            "submitted_date": c["submitted_date"],
-            "units": int(c["units"]),
-            "billed_amount": float(c["billed_amount"]),
-            "denial_code": v.denial_code or "",
-        })
-    wl = pd.DataFrame(rows)
-    return wl.sort_values(["action_order", "billed_amount"], ascending=[True, False]).reset_index(drop=True)
 
 
 # --------------------------------------------------------------------------- #

@@ -2,21 +2,6 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "claims-assistant",
-      "runtimeExecutable": ".venv\\Scripts\\python.exe",
-      "runtimeArgs": [
-        "-m",
-        "streamlit",
-        "run",
-        "src/app.py",
-        "--server.headless",
-        "true",
-        "--server.port",
-        "8501"
-      ],
-      "port": 8501
-    },
-    {
       "name": "claims-web",
       "runtimeExecutable": ".venv\\Scripts\\python.exe",
       "runtimeArgs": [

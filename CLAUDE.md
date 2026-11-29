@@ -18,7 +18,7 @@ Later (in this order): Haiku 5.5 chat box, "what did this bulletin change" view,
 Out: real PHI, auto-resubmission, payer integrations, anything needing data outside `data/`.
 
 ## Architecture (planned)
-- `src/` Python package (run as `python -m src.x` from repo root; tests in `tests/`). Modules: `data.py` (load/clean/join), `payers.py` (per-payer params + bulletin effective dates), `rules.py` (one check per denial code), `predict.py` (run checks, apply precedence, verdict), `backtest.py` (score vs history), then `llm.py` (Haiku explain/chat) and `app.py` (Streamlit, `streamlit run src/app.py`). Build the core first; no UI/API key needed for it.
+- `src/` Python package (run as `python -m src.x` from repo root; tests in `tests/`). Modules: `data.py` (load/clean/join), `payers.py` (per-payer params + bulletin effective dates), `rules.py` (one check per denial code), `predict.py` (run checks, apply precedence, verdict), `backtest.py` (score vs history), then `llm.py` (Haiku explain/chat) and `web/` (FastAPI UI). Build the core first; no UI/API key needed for it.
 - Tune rules on `claims_history.csv` only; `claims_to_check.csv` has no outcomes. Consider holding out part of history to check we are not overfitting.
 - **Verdicts are deterministic and rule-based.** The LLM never decides paid/denied; it only explains findings, suggests fixes and answers questions, using rule output as its context.
 - Payer parameters (filing limits, unit rules, modifiers, daily max, effective dates) live in config, not scattered in code. Bulletins have effective dates; rules must be date-aware.
@@ -38,8 +38,8 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 
 ## Commands (from repo root, venv active)
 - Web app (main UI): `uvicorn src.web.app:app --reload --port 8000` -> http://localhost:8000
-- Old Streamlit prototype: `streamlit run src/app.py` (kept for comparison; both in `.claude/launch.json`)
-- Tests: `python -m pytest -q` (includes headless UI tests via Streamlit AppTest)
+- Tests: `python -m pytest -q` (web flows via FastAPI TestClient; no API calls)
+- Held-out check: `python -m src.holdout` · Chat check (real API, under 1 cent): `python -m src.chat_eval` -> docs/chat_eval.md
 - Backtest: `python -m src.backtest` · Predictions: `python -m src.predict` -> `predictions.csv`
 
 ## Web UI (FastAPI + Jinja + HTMX + Tailwind, main UI)
@@ -50,14 +50,8 @@ Out: real PHI, auto-resubmission, payer integrations, anything needing data outs
 - Team: demo user switcher (TEAM in `src/web/app.py`, cookie, no passwords); every edit/decision is attributed; Activity filters by person. Messages show as a fading toast.
 - Design: dark default with light toggle, no emoji, colour = action (fix amber, deadline sky, EVV violet, duplicate rose, ready green). User's preferences: no checkboxes, no side-by-side list+detail, plain professional labels.
 
-## Streamlit UI (superseded prototype)
-- `src/actions.py` maps codes to actions (Fix / Submit sooner / Hold / Duplicate / Ready); no Streamlit import.
-- `src/ui/`: `state.py` (cached replay + ledger snapshots), `worklist.py` (KPIs, filters, table + detail side by side), `claim_panel.py` (verdict, evidence, what-if via `predict.recheck`, reviewer decision), `accuracy.py` (backtest).
-- Decisions live in `st.session_state` only (not persisted yet). Haiku chat will go in the claim panel as a 4th tab.
-- `get_state` is `st.cache_resource`: restart the server after changing non-UI modules.
-
 ## Conventions
-- Python, Streamlit UI, pandas. Model: Haiku 5.5 (`claude-haiku-5-5`) for per-claim/chat calls; Sonnet 5.5 for dev work.
+- Python, FastAPI + HTMX UI, pandas. A Streamlit prototype was built first and removed (see git history). Model: Haiku 5.5 (`claude-haiku-5-5`) for per-claim/chat calls; Sonnet 5.5 for dev work.
 - API key only from the `ANTHROPIC_API_KEY` env var or git-ignored `.env`. Never commit or print it.
 - Tests: pytest, including the backtest accuracy per denial code. Report results honestly.
 - Don't over-engineer; prefer small readable modules the user can explain.
