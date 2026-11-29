@@ -200,3 +200,6 @@ cython_debug/
 .cursorindexingignore
 # Interview brief from Resonance (keep local)
 reference/
+
+# Private interview talking points (keep local)
+interview_notes.md
