@@ -35,7 +35,7 @@ all edits and decisions.
 
 | Command (`.venv\Scripts\python.exe -m ...`) | What it does |
 |---|---|
-| `pytest -q` | 78 tests, no API calls |
+| `pytest -q` | 81 tests, no API calls |
 | `src.backtest` / `src.holdout` | Accuracy on past claims / on months held out |
 | `src.predict` | Rewrites `predictions.csv` |
 | `src.chat_eval` / `src.rule_eval` | Check the AI features with real API calls (a few cents); reports in `docs/` |

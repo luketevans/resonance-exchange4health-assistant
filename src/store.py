@@ -99,7 +99,8 @@ class Store:
     # -- workflow status --------------------------------------------------- #
     def set_status(self, claim_id: str, status: str, user: str, note: str = "",
                    override: bool = False, predicted: str | None = None) -> None:
-        assert status in STATUSES
+        if status not in STATUSES:
+            raise ValueError(f"Unknown status: {status}")
         self.status[claim_id] = {"status": status, "note": note, "override": override,
                                  "user": user, "time": datetime.now().isoformat(timespec="seconds")}
         label = STATUSES[status] + (" despite predicted denial" if override else "")

@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 import pandas as pd
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -136,14 +136,30 @@ def go(request: Request, url: str) -> Response:
     return RedirectResponse(url, status_code=303)
 
 
+def safe_next(target: str) -> str:
+    """Only redirect within this site: '/x' is fine; a '//' or backslash start could leave it."""
+    if target.startswith("/") and not target.startswith(("//", "/\\")):
+        return target
+    return "/claims"
+
+
+def need_claim(cid: str) -> None:
+    if cid not in service().claims.index:
+        raise HTTPException(status_code=404, detail="Unknown claim")
+
+
 def parse_changes(units: str, modifier: str, auth_id: str, submitted_date: str) -> dict:
     changes: dict = {}
-    if units.strip().isdigit():
+    if re.fullmatch(r"[0-9]{1,3}", units.strip()):
         changes["units"] = int(units)
     changes["modifier"] = modifier or None
-    changes["auth_id"] = auth_id.strip().upper() or pd.NA
+    auth = re.sub(r"[^A-Z0-9_-]", "", auth_id.strip().upper())[:20]
+    changes["auth_id"] = auth or pd.NA
     if submitted_date:
-        changes["submitted_date"] = pd.Timestamp(submitted_date)
+        try:
+            changes["submitted_date"] = pd.Timestamp(submitted_date)
+        except ValueError:
+            pass  # ignore an unreadable date; the claim keeps its own
     return changes
 
 
@@ -180,18 +196,18 @@ def approve_ready(request: Request):
     return go(request, "/claims?" + urlencode({"tab": "done", "msg": f"{n} claims approved for submission."}))
 
 
-@app.get("/set-user")
-def set_user(name: str = "", next: str = "/claims"):
-    resp = RedirectResponse(next if next.startswith("/") else "/claims", status_code=303)
+@app.post("/set-user")
+def set_user(name: str = Form(""), next: str = Form("/claims")):
+    resp = RedirectResponse(safe_next(next), status_code=303)
     if name in TEAM_NAMES:
         resp.set_cookie("user", name, samesite="lax")
     return resp
 
 
-@app.get("/set-agency")
-def set_agency(agency: str = "", next: str = "/claims"):
-    resp = RedirectResponse(next if next.startswith("/") else "/claims", status_code=303)
-    resp.set_cookie("agency", agency, samesite="lax")
+@app.post("/set-agency")
+def set_agency(agency: str = Form(""), next: str = Form("/claims")):
+    resp = RedirectResponse(safe_next(next), status_code=303)
+    resp.set_cookie("agency", agency if agency in service().agencies() else "", samesite="lax")
     return resp
 
 
@@ -217,6 +233,7 @@ def claim(request: Request, cid: str, msg: str = ""):
 def edit_form(request: Request, cid: str, units: str = "", modifier: str = "", auth_id: str = "",
               submitted_date: str = "", suggested: int = 0):
     """Edit card with given values and a live re-check (used by inputs and 'Apply fix')."""
+    need_claim(cid)
     svc = service()
     view = svc.claim_view(cid, agency_of(request))
     changes = parse_changes(units, modifier, auth_id, submitted_date)
@@ -231,6 +248,7 @@ def edit_form(request: Request, cid: str, units: str = "", modifier: str = "", a
 @app.post("/claims/{cid}/save")
 def save(request: Request, cid: str, units: str = Form(""), modifier: str = Form(""),
          auth_id: str = Form(""), submitted_date: str = Form("")):
+    need_claim(cid)
     svc = service()
     changed = svc.save_edit(cid, parse_changes(units, modifier, auth_id, submitted_date), current_user(request))
     v = svc.verdicts[cid]
@@ -245,12 +263,16 @@ def save(request: Request, cid: str, units: str = Form(""), modifier: str = Form
 
 @app.post("/claims/{cid}/revert")
 def revert(request: Request, cid: str):
+    need_claim(cid)
     service().revert(cid, current_user(request))
     return go(request, f"/claims/{cid}?" + urlencode({"msg": "Reverted to the original claim."}))
 
 
 @app.post("/claims/{cid}/decide")
 def decide(request: Request, cid: str, status: str = Form(...), note: str = Form("")):
+    need_claim(cid)
+    if status not in STATUSES:
+        raise HTTPException(status_code=400, detail="Unknown status")
     svc = service()
     agency = agency_of(request)
     if status == "approved" and svc.verdicts[cid].status == "denied" and not note.strip():
@@ -267,6 +289,7 @@ def decide(request: Request, cid: str, status: str = Form(...), note: str = Form
 
 @app.post("/claims/{cid}/reopen")
 def reopen(request: Request, cid: str):
+    need_claim(cid)
     service().store.reopen(cid, current_user(request))
     return go(request, f"/claims/{cid}?" + urlencode({"msg": "Reopened."}))
 
@@ -274,6 +297,7 @@ def reopen(request: Request, cid: str):
 @app.post("/claims/{cid}/chat")
 def ask(request: Request, cid: str, question: str = Form(...)):
     """Stream the assistant's answer as plain text; the page renders it as it arrives."""
+    need_claim(cid)
     svc = service()
     question = question.strip()[:1000]
     key = (current_user(request), cid)

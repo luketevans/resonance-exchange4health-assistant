@@ -85,14 +85,17 @@
 
       <div class="ml-auto flex items-center gap-3">
         <label class="sr-only" for="agency-select">Agency</label>
-        <select id="agency-select" hx-boost="false"
-                class="bg-raised border border-line rounded-md text-sm px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-accent"
-                onchange="location.href='/set-agency?agency='+encodeURIComponent(this.value)+'&next='+encodeURIComponent(location.pathname)">
-          <option value="" {{ 'selected' if not agency }}>All agencies</option>
-          {% for a in agencies %}
-            <option value="{{ a }}" {{ 'selected' if agency == a }}>Agency {{ a }}</option>
-          {% endfor %}
-        </select>
+        <form method="post" action="/set-agency" hx-boost="false">
+          <input type="hidden" name="next" value="{{ path }}">
+          <select id="agency-select" name="agency"
+                  class="bg-raised border border-line rounded-md text-sm px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-accent"
+                  onchange="this.form.submit()">
+            <option value="" {{ 'selected' if not agency }}>All agencies</option>
+            {% for a in agencies %}
+              <option value="{{ a }}" {{ 'selected' if agency == a }}>Agency {{ a }}</option>
+            {% endfor %}
+          </select>
+        </form>
 
         <button type="button" onclick="toggleTheme()" aria-label="Switch light or dark theme"
                 class="p-2 rounded-md text-muted hover:text-ink hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent">
@@ -110,12 +113,16 @@
           <div class="absolute right-0 mt-2 w-60 rounded-lg border border-line bg-surface shadow-lg shadow-black/20 py-1.5 z-30">
             <p class="px-3 pt-1 pb-2 text-xs text-muted">Switch user. In this demo there are no passwords.</p>
             {% for m in TEAM %}
-              <a href="/set-user?name={{ m.name | urlencode }}&next={{ full_path | urlencode }}" hx-boost="false"
-                 class="flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-raised {{ 'text-ink' if m.name == user else 'text-muted hover:text-ink' }}">
+              <form method="post" action="/set-user" hx-boost="false">
+              <input type="hidden" name="name" value="{{ m.name }}">
+              <input type="hidden" name="next" value="{{ full_path }}">
+              <button type="submit"
+                 class="w-full text-left flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-raised {{ 'text-ink' if m.name == user else 'text-muted hover:text-ink' }}">
                 <span class="grid place-items-center size-7 rounded-full {{ 'bg-accent/15 text-accent' if m.name == user else 'bg-raised' }} text-[11px] font-semibold">{{ m.name.split()[0][0] }}{{ m.name.split()[1][0] }}</span>
                 <span class="leading-tight">{{ m.name }}<span class="block text-xs text-muted">{{ m.role }}</span></span>
                 {% if m.name == user %}<svg class="ml-auto text-accent" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-label="current"><path d="M5 12l5 5L20 7"/></svg>{% endif %}
-              </a>
+              </button>
+              </form>
             {% endfor %}
           </div>
         </details>

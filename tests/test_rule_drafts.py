@@ -26,6 +26,18 @@ def test_validation_accepts_good_and_rejects_bad_proposals():
     assert u.value == {"units": 28}
 
 
+def test_quote_must_appear_in_the_bulletin_and_payer_must_match():
+    bulletin = "Summit Care Partners: from 1 October 2026 claims must be received within **90 calendar days**."
+    ok, _ = to_update(change(quote="claims must be received within 90 calendar days"), "doc", bulletin, "PY03")
+    assert ok is not None  # markdown and punctuation differences do not matter
+    u, problem = to_update(change(quote="claims may be filed within 120 days"), "doc", bulletin, "PY03")
+    assert u is None and "does not appear" in problem
+    u, problem = to_update(change(quote=""), "doc", bulletin, "PY03")
+    assert u is None
+    u, problem = to_update(change(payer_id="PY02", quote="received within 90 calendar days"), "doc", bulletin, "PY03")
+    assert u is None and "PY02" in problem
+
+
 def test_updates_apply_only_from_their_date_and_can_be_removed():
     apply_updates([RuleUpdate("t", "PY03", "filing_limit_days", date(2026, 10, 1), {"days": 90}, "s", "doc")])
     try:

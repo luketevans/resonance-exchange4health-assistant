@@ -177,3 +177,27 @@ def test_rule_changes_restore_rules_and_list_direct_effects(client, svc):
     assert all("D10" in {f.code for f in svc.verdicts[r["claim_id"]].findings} for r in summit["at_risk"])
     assert impact["northwind-filing-45"]["cleared"]  # the extension rescues some late claims
     assert client.get("/updates").status_code == 200
+
+
+def test_user_and_agency_switch_are_post_only_and_redirects_stay_on_site(client):
+    assert client.get("/set-user", params={"name": "Jordan Reyes"}).status_code == 405
+    assert client.get("/set-agency", params={"agency": "A01"}).status_code == 405
+    for target in ["//evil.example", "/" + chr(92) + "evil.example", "https://evil.example"]:
+        r = client.post("/set-user", data={"name": "Priya Shah", "next": target}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/claims"
+    r = client.post("/set-user", data={"name": "Priya Shah", "next": "/activity"}, follow_redirects=False)
+    assert r.headers["location"] == "/activity"
+    client.cookies.delete("user")
+
+
+def test_unknown_claim_and_bad_input_give_clean_errors(client):
+    assert client.post("/claims/NOPE/decide", data={"status": "approved", "note": "x"}).status_code == 404
+    assert client.post("/claims/NOPE/save", data={}).status_code == 404
+    assert client.post("/claims/NOPE/chat", data={"question": "hi"}).status_code == 404
+    assert client.get("/claims/NOPE/edit").status_code == 404
+    cid = "C020321"
+    assert client.post(f"/claims/{cid}/decide", data={"status": "bogus"}).status_code == 400
+    r = client.post(f"/claims/{cid}/save", data={"units": "²", "submitted_date": "not a date", "auth_id": "A<b>1"},
+                    follow_redirects=False)
+    assert r.status_code == 303  # unreadable values are ignored, not a server error
+    client.post(f"/claims/{cid}/revert")

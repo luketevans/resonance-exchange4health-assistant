@@ -17,6 +17,7 @@ stronger model than the chat's Haiku is worth the few cents per bulletin.
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from datetime import date
 from typing import Literal
@@ -106,8 +107,23 @@ class DraftError(Exception):
     pass
 
 
-def to_update(change: ProposedChange, source: str) -> tuple[RuleUpdate | None, str | None]:
-    """Validate one proposal in code. Returns (update, None) or (None, problem)."""
+def _squash(text: str) -> str:
+    """Letters and digits only, lower case: so a quote still matches after markdown or spacing changes."""
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def to_update(change: ProposedChange, source: str, bulletin: str | None = None,
+              payer: str | None = None) -> tuple[RuleUpdate | None, str | None]:
+    """Validate one proposal in code. Returns (update, None) or (None, problem).
+
+    With the bulletin text, the quote must really appear in it; with the payer Claude
+    identified, the change must be for that payer.
+    """
+    if bulletin is not None and not (_squash(change.quote) and _squash(change.quote) in _squash(bulletin)):
+        return None, "The quote Claude gave does not appear in the bulletin, so this change was not offered."
+    if payer is not None and change.payer_id != payer:
+        return None, (f"A change for {change.payer_id} was proposed, but the bulletin is from {payer}; "
+                      "it was not offered.")
     try:
         eff = date.fromisoformat(change.effective_from)
     except ValueError:
@@ -181,7 +197,7 @@ def read_bulletin(text: str, source: str = "Pasted bulletin") -> dict:
             model=MODEL,
             max_tokens=16000,
             system=SYSTEM.format(kinds=kinds, current=current_rules_text()),
-            messages=[{"role": "user", "content": f"<bulletin>\n{text}\n</bulletin>"}],
+            messages=[{"role": "user", "content": f"<bulletin>\n{text.replace('</bulletin>', '')}\n</bulletin>"}],
             output_format=BulletinReading,
             output_config={"effort": "high"},  # rare, consequential task: read carefully
             betas=["server-side-fallback-2026-07-01"],
@@ -202,7 +218,7 @@ def read_bulletin(text: str, source: str = "Pasted bulletin") -> dict:
     reading: BulletinReading = response.parsed_output
     updates, problems, unchanged = [], [], []
     for change in reading.changes:
-        update, problem = to_update(change, source)
+        update, problem = to_update(change, source, text, reading.payer_id)
         if update is None:
             problems.append(problem)
         elif describe_setting(update, False) == describe_setting(update, True):
