@@ -67,7 +67,9 @@ Three things make the rules accurate:
 | Held out: learned on June to August, tested on September to November | 98.4% paid or denied, 98.1% exact code |
 
 - **Not predicted:** D99 ("referred for manual review", about 2%) shows no pattern in the data, so the app shows it
-  as a baseline risk instead of guessing.
+  as a baseline risk instead of guessing. Twelve of the 73 D99 claims are not random: the payer's remark cites
+  Summit's whole-hours term, which the rules do predict (as D10), so they count as code mismatches but are still
+  correctly flagged as denied.
 - **Chat:** 13 of 13 test questions answered with the right facts and without overstepping (`docs/chat_eval.md`).
 - **Rule drafting:** given each real bulletin and the rules as they were before it, Claude reproduced the change
   written by hand, and it handled three made-up bulletins: 6 of 6 (`docs/rule_eval.md`). The first run also proposed
@@ -81,7 +83,10 @@ Three things make the rules accurate:
 - The 32 identical rows in the history export are export errors and are dropped. Corrected claims (frequency code 7)
   are not duplicates.
 - Inferred rather than documented, and flagged in the app: each payer's denial-code order, and Summit's whole-hours
-  term from 1 July 2026 (last part-hour claim paid 30 June, first denied 6 July).
+  term (multiples of 4 units) from 1 July 2026. It is in no manual; it comes from the payer's own remarks on 47 past
+  denials ("Contract amendment 3: services must be billed in whole hours"). The first such remark is for 1 July and
+  no part-hour claim was paid after 30 June (0 of 52). Whether it still applies after the data ends (20 October)
+  cannot be checked.
 - Authorization balances for unsent claims assume earlier unsent claims are paid as predicted.
 - The user switcher stands in for real logins; nothing is sent to payers.
 
