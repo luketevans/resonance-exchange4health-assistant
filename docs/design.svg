@@ -130,7 +130,7 @@
   <text x="934" y="396" class="b">Backtest on 3,830 past claims: 98.4% paid or denied correct</text>
   <text x="934" y="413" class="s">(71% if every claim were simply assumed to be paid)</text>
   <text x="934" y="440" class="b">Held out: learned on Jun to Aug, tested on Sep to Nov: 98.4%</text>
-  <text x="934" y="467" class="b">78 automated tests; rule drafting on real bulletins: 6 of 6</text>
+  <text x="934" y="467" class="b">81 automated tests; rule drafting on real bulletins: 6 of 6</text>
   <text x="934" y="489" class="b">Chat answers checked against known facts: 13 of 13</text>
   <path class="line" d="M870 424 H918" marker-end="url(#arrow)"/>
   <text x="876" y="416" class="s">past</text>
